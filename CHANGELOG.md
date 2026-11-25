@@ -12,3 +12,4 @@
 - Run command with `--extract` (regex or replayed model replies), state file of content hashes, idempotent reruns, extraction failures in `report.json`, `benchmarks/run.py` and its measured table.
 - Greenhouse, Lever and Ashby readers with hand-written fixtures, the `fetch` command (one request per second, refuses paths inside the repo) and the API terms notes in DATA.md.
 - README notes on how removed, changed and model calls are counted.
+- Demo page: `make demo`, `docs/demo/index.html` with `NOTICE.txt`, tests for the generator, two screenshots.
