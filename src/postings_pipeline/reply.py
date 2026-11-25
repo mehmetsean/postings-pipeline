@@ -37,7 +37,7 @@ def find_object(text: str) -> dict[str, Any]:
         except (ValueError, RecursionError):
             start = text.find("{", start + 1)
             continue
-        return value
+        return dict(value)
     raise ReplyError("no JSON object found in the reply")
 
 
