@@ -78,6 +78,18 @@ def planned(plan: dict[str, Any]) -> dict[str, int]:
     }
 
 
+def test_eval_run_matches_the_plan(eval_set: Data) -> None:
+    postings, _, plan = eval_set
+    got = counts(run(postings, as_of_of(plan)))
+    assert got == planned(plan)
+    assert got == {"keep": 435, "exact": 25, "near": 20, "repost": 20, "stale": 20}
+    misses = [e for e in plan["postings"] if e["expected_miss"]]
+    negatives = [e for e in plan["postings"] if e["case"] == "hard_negative"]
+    assert len(misses) == 5
+    assert len(negatives) == 20
+    assert all(v > 0 for v in got.values())
+
+
 def test_removing_an_exact_duplicate_lowers_exact_by_one(eval_set: Data) -> None:
     postings, _, plan = eval_set
     before = counts(run(postings, as_of_of(plan)))
