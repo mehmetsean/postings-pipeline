@@ -1,10 +1,15 @@
+import html
 from datetime import date
 
+import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
+from postings_pipeline import normalize as norm_module
+from postings_pipeline.dedup import digest
 from postings_pipeline.normalize import (
     LOCATION_TABLE,
+    MAX_PASSES,
     clean_company,
     clean_location,
     clean_text,
@@ -55,6 +60,38 @@ def test_entities_are_decoded_until_the_text_is_stable() -> None:
     assert clean_text(clean_text("5 &amp;lt; 6")) == "5 < 6"
 
 
+def test_nested_entities_stop_at_the_pass_cap() -> None:
+    nested = "&" + "amp;" * 30 + "x"
+    result = clean_text(nested)
+    assert result == "&" + "amp;" * (30 - MAX_PASSES) + "x"
+
+
+def test_decode_passes_are_bounded_without_timing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[int] = []
+    real = html.unescape
+
+    def counting(value: str) -> str:
+        calls.append(1)
+        return real(value)
+
+    monkeypatch.setattr(norm_module.html, "unescape", counting)
+    clean_text("&" + "amp;" * 20000)
+    assert len(calls) <= MAX_PASSES
+
+
+def test_zero_width_space_is_removed() -> None:
+    assert clean_text("Bill\u200bing\u00ad Analyst") == "Billing Analyst"
+
+
+def test_exact_duplicates_match_across_a_zero_width_space() -> None:
+    plain = normalize(row("Billing Analyst"))
+    hidden = normalize(row("Billing\u200b Analyst"))
+    assert digest(plain) == digest(hidden)
+    assert plain.block == hidden.block
+
+
 def test_company_suffixes_are_trimmed() -> None:
     assert clean_company("Alder Works, Inc.") == "Alder Works"
     assert clean_company("Alder Works LLC") == "Alder Works"
@@ -87,6 +124,17 @@ def test_location_table_is_lowercase_and_stable() -> None:
 def test_generator_locations_are_unchanged() -> None:
     for place in LOCATIONS:
         assert clean_location(place) == place
+
+
+def row(title: str) -> dict[str, object]:
+    return {
+        "id": "synthetic-000002",
+        "title": title,
+        "company": "Alder Works",
+        "location": "Austin, TX",
+        "posted_date": "2026-06-01",
+        "description": "Join us",
+    }
 
 
 def test_normalize_builds_clean_fields_and_comparison_copy() -> None:

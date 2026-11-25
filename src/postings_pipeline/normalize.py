@@ -23,16 +23,25 @@ LOCATION_TABLE = {
 }
 
 
+MAX_PASSES = 10
+
+
+def strip_format(text: str) -> str:
+    return "".join(c for c in text if unicodedata.category(c) != "Cf")
+
+
 def clean_text(text: str) -> str:
     current = text
-    while True:
+    for _ in range(MAX_PASSES):
         step = unicodedata.normalize("NFKC", current)
+        step = strip_format(step)
         step = html.unescape(step)
         step = TAG.sub(" ", step)
         step = " ".join(step.split())
         if step == current:
             return step
         current = step
+    return current
 
 
 def clean_company(name: str) -> str:
