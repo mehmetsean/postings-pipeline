@@ -17,7 +17,7 @@ All numbers come from synthetic data: seed 1, 500 postings from the seeded gener
 | Model `qwen3:8b` | digest 500a1f067a9f, 8.2B parameters, Q4_K_M |
 | Model `llama3.2:3b` | digest a80c4f17acd5, 3.2B parameters, Q4_K_M |
 | Ollama | 0.40.14 |
-| Machine | Apple M4, 16 GB RAM, macOS |
+| Machine | Apple M4, 16 GB RAM, macOS 27.2.1 |
 | Python | 3.12.13 |
 | Request | temperature 0, JSON format, think off, prompt version v1 |
 
@@ -79,6 +79,8 @@ Columns: exact match, precision, recall. Skills have no exact match, so that cel
 Status: measured. The script is `benchmarks/run.py`. Every number below was printed by it, in three runs one after the other on one machine. Seconds differ between runs; the tables show all three. The raw output of the three runs is in `docs/benchmark-runs.txt` and the tables below are copied from it.
 
 Machine: macOS 27.2.1, Apple M4, 16 GB RAM, Python 3.12.13
+
+The script printed Darwin on this line; it was edited by hand to macOS after the runs.
 
 ### Check it
 

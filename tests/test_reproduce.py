@@ -113,7 +113,7 @@ def test_machine_patterns_match_exactly_one_real_line_each() -> None:
     line = re.findall(reproduce.MACHINE_LINE, text, re.MULTILINE)
     row = re.findall(reproduce.MACHINE_ROW, text, re.MULTILINE)
     assert line == ["Machine: macOS 27.2.1, Apple M4, 16 GB RAM, Python 3.12.13"]
-    assert row == ["| Machine | Apple M4, 16 GB RAM, macOS |"]
+    assert row == ["| Machine | Apple M4, 16 GB RAM, macOS 27.2.1 |"]
 
 
 def test_check_passes_and_runs_the_negative_case(

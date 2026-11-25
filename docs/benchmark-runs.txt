@@ -1,3 +1,4 @@
+Note: the machine line of each run was edited by hand from Darwin to macOS after the run, the other lines are as printed.
 Run 1
 Machine: macOS 27.2.1, Apple M4, 16 GB RAM, Python 3.12.13
 Data: 100000 postings in repeat mode, a 5000 posting sample
