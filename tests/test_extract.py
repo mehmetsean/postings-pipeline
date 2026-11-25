@@ -205,3 +205,14 @@ def test_cache_returns_stored_outcome_without_second_call(
     assert extractor.extract(text) == first
     assert fake.calls == calls
     assert first.failed == (not good)
+
+
+def test_key_uses_clean_text(tmp_path: Path) -> None:
+    extractor, fake = make(tmp_path, [GOOD_REPLY])
+    extractor.extract("<p>Alder  Works\nis hiring</p>")
+    extractor.extract("Alder Works is hiring")
+    assert fake.calls == 1
+    assert fake.prompts[0] == build_prompt("Alder Works is hiring")
+    assert extractor.cache.get(  # type: ignore[union-attr]
+        cache_key("fake-model", PROMPT_VERSION, "Alder Works is hiring")
+    )

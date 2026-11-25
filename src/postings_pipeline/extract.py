@@ -1,4 +1,5 @@
 from postings_pipeline.cache import Cache, cache_key
+from postings_pipeline.normalize import clean_text
 from postings_pipeline.outcome import Outcome, done, failed
 from postings_pipeline.prompt import PROMPT_VERSION, build_prompt, retry_prompt
 from postings_pipeline.provider import Provider
@@ -22,7 +23,8 @@ class Extractor:
         self.cache_hits = 0
         self.model_calls = 0
 
-    def extract(self, text: str) -> Outcome:
+    def extract(self, raw_text: str) -> Outcome:
+        text = clean_text(raw_text)
         key = cache_key(self.model, self.version, text)
         if self.cache is not None:
             stored = self.cache.get(key)

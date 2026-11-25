@@ -8,6 +8,7 @@ from hypothesis import strategies as st
 from postings_pipeline.prompt import PROMPT_VERSION, build_prompt, retry_prompt
 from postings_pipeline.provider import FakeProvider, ProviderError
 from postings_pipeline.reply import (
+    MAX_REPLY,
     ReplyError,
     check_fields,
     parse_reply,
@@ -164,3 +165,34 @@ def test_retry_prompt_is_first_prompt_plus_error() -> None:
     again = retry_prompt(first, "seniority: 'boss' is not one of")
     assert again.startswith(first)
     assert "Problem: seniority: 'boss' is not one of" in again
+
+
+def test_unclosed_think_block_is_stripped_to_the_end() -> None:
+    with pytest.raises(ReplyError, match=re.escape("no JSON object found")):
+        parse_reply("<think>" + json.dumps(GOOD))
+
+
+def test_text_before_unclosed_think_is_kept() -> None:
+    assert parse_reply(json.dumps(GOOD) + "<think>rest {") == GOOD
+
+
+def test_long_reply_is_refused() -> None:
+    long = json.dumps(GOOD) + " " * MAX_REPLY
+    with pytest.raises(ReplyError, match=re.escape("the reply is longer than 100000")):
+        parse_reply(long)
+    assert parse_reply(json.dumps(GOOD) + " " * (MAX_REPLY - len(json.dumps(GOOD))))
+
+
+def test_whole_floats_become_integers() -> None:
+    reply = json.dumps(with_change(salary_min=90000.0, years_experience=5.0))
+    fields = read_reply(reply)
+    assert fields["salary_min"] == 90000
+    assert isinstance(fields["salary_min"], int)
+    assert isinstance(fields["years_experience"], int)
+    assert fields["years_experience"] == 5
+
+
+def test_fractional_floats_are_rejected() -> None:
+    reply = json.dumps(with_change(salary_min=90000.5))
+    with pytest.raises(ReplyError, match=r"^salary_min: 90000.5 is not of type"):
+        read_reply(reply)
