@@ -117,3 +117,22 @@ def test_fallback_when_git_is_missing(
     (tmp_path / "a.md").write_text("Plain.\n", encoding="utf-8")
     monkeypatch.setenv("PATH", str(tmp_path / "nothing"))
     assert textcheck.tracked_files(tmp_path) == [tmp_path / "a.md"]
+
+
+def test_real_png_is_skipped_but_fake_png_is_checked(tmp_path: Path) -> None:
+    make_repo(tmp_path)
+    (tmp_path / "ok.png").write_bytes(textcheck.PNG_SIGNATURE + b"\x00\x01\x07")
+    assert textcheck.main(tmp_path) == 0
+    (tmp_path / "fake.png").write_bytes(b"x\x00y")
+    assert textcheck.main(tmp_path) == 1
+    em = unicodedata.lookup("EM DASH")
+    (tmp_path / f"n{em}.png").write_bytes(textcheck.PNG_SIGNATURE)
+    assert any("file name" in p for p in problems_of(tmp_path))
+
+
+def problems_of(root: Path) -> list[str]:
+    return [
+        line
+        for path in textcheck.tracked_files(root)
+        for line in textcheck.check_file(path, root)
+    ]

@@ -12,6 +12,7 @@ BANNED_WORDS = (
     "will"
 ).split()
 
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 HIDDEN_CATEGORIES = {"Cc", "Cf", "Cs", "Co", "Zl", "Zp"}
 ALLOWED_CONTROLS = {"\n", "\t", "\r"}
 WORD_PATTERN = re.compile(
@@ -65,7 +66,10 @@ def check_file(path: Path, root: Path) -> list[str]:
     problems = [f"{name}: file name has {c}" for c in bad_chars(name)]
     if path.is_symlink() or not path.is_file():
         return problems
-    text = path.read_bytes().decode("utf-8", errors="replace")
+    raw = path.read_bytes()
+    if path.suffix == ".png" and raw.startswith(PNG_SIGNATURE):
+        return problems
+    text = raw.decode("utf-8", errors="replace")
     problems += [f"{name}: {c}" for c in bad_chars(text)]
     if path.suffix in {".md", ".txt"}:
         problems += [f"{name}: banned word {w}" for w in banned_words(text)]
