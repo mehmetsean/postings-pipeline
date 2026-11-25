@@ -1,0 +1,178 @@
+import argparse
+import os
+import re
+import sys
+import tempfile
+from pathlib import Path
+
+from postings_pipeline import config, demo, generate
+from postings_pipeline.evaluate import Scores, show
+from postings_pipeline.load import LoadError
+from postings_pipeline.scoring import run_scores
+
+ROOT = Path(__file__).resolve().parents[2]
+START = "<!-- numbers:start -->"
+END = "<!-- numbers:end -->"
+BENCH_NAME = "docs/benchmark.md"
+NUMBER = re.compile(r"\d\.\d{3}")
+COUNT = r"\d+"
+SECONDS = r"\d+\.\d{3}"
+RATE = r"\d{1,3}(?:,\d{3})*"
+BENCH_ROWS = (
+    "dedup, blocking plus Jaccard (sample)",
+    "dedup, all pairs (sample)",
+    "dedup, blocking plus Jaccard",
+    "normalize and exact dedup, baseline loop",
+    "normalize and exact dedup, pipeline",
+    "extraction, regex baseline",
+    "qwen3:8b, cache cold",
+    "qwen3:8b, cache warm",
+    "llama3.2:3b, cache cold",
+    "llama3.2:3b, cache warm",
+)
+
+
+class ReproduceError(ValueError):
+    pass
+
+
+def default_scratch() -> Path | None:
+    root = os.environ.get("TZ_SCRATCH")
+    if not root:
+        return None
+    folder = Path(root) / "tmp"
+    return folder if folder.is_dir() else None
+
+
+def accuracy_rows(scores: dict[str, dict[str, Scores]]) -> list[str]:
+    rows = []
+    for name, families in scores.items():
+        for family in ("A", "H"):
+            fields = families[family].fields
+            cells = [
+                show(fields["remote_policy"].exact_rate()),
+                show(fields["salary_min"].precision()),
+                show(fields["salary_min"].recall()),
+            ]
+            rows.append(f"| {name} | {family} | " + " | ".join(cells) + " |")
+    return rows
+
+
+def build_block(replies: Path, benchmark: Path, scratch: Path | None) -> str:
+    seed, size = generate.EVAL_SEED, generate.EVAL_SIZE
+    with tempfile.TemporaryDirectory(dir=scratch) as temp:
+        work = Path(temp)
+        generate.write_dataset(work, seed, size)
+        data = demo.collect(work, replies, benchmark)
+    link = run_scores(generate.generate(seed, size), config.DEDUP_THRESHOLD)
+    lines = [
+        START,
+        f"Seed {seed}, {size} synthetic postings, rebuilt by "
+        "`python scripts/reproduce_readme.py --check`.",
+        "",
+        "| Extractor | Family | remote_policy exact | salary_min precision "
+        "| salary_min recall |",
+        "| --- | --- | --- | --- | --- |",
+        *accuracy_rows(data.scores),
+        "",
+        f"- dedup precision {link.precision:.4f}",
+        f"- dedup recall {link.recall:.4f}",
+        f"- dedup recall without expected misses {link.recall_without_misses:.4f}",
+        f"- predicted links {link.predicted}, planted links {link.planted}",
+        END,
+    ]
+    return "\n".join(lines)
+
+
+def read_block(text: str) -> str:
+    if text.count(START) > 1 or text.count(END) > 1:
+        raise ReproduceError("README has more than one numbers block")
+    start = text.find(START)
+    end = text.find(END)
+    if start < 0 or end < start:
+        raise ReproduceError("README has no numbers block")
+    return text[start : end + len(END)]
+
+
+def compare(readme: str, expected: str) -> list[str]:
+    have = read_block(readme).splitlines()
+    want = expected.splitlines()
+    for number in range(max(len(have), len(want))):
+        left = have[number] if number < len(have) else "(missing)"
+        right = want[number] if number < len(want) else "(missing)"
+        if left != right:
+            return [
+                f"numbers block differs at line {number + 1}: "
+                f"README has {left!r}, rebuilt value is {right!r}"
+            ]
+    return []
+
+
+def change_one_number(block: str) -> str:
+    found = NUMBER.search(block)
+    if found is None:
+        raise ReproduceError("no number to change")
+    last = found.end() - 1
+    digit = (int(block[last]) + 1) % 10
+    return block[:last] + str(digit) + block[last + 1 :]
+
+
+def check_benchmark(text: str) -> list[str]:
+    problems = []
+    if not re.search(r"^Machine: \S.*$", text, re.MULTILINE):
+        problems.append(f"{BENCH_NAME}: no machine line")
+    cells = [SECONDS] * 3
+    tail = "".join(f" {cell} \\|" for cell in [COUNT, *cells, RATE, COUNT])
+    for name in BENCH_ROWS:
+        prefix = f"| {name} |"
+        lines = [x for x in text.splitlines() if x.startswith(prefix)]
+        if not lines:
+            problems.append(f"{BENCH_NAME}: no row for {name}")
+        elif not re.fullmatch(re.escape(prefix) + tail, lines[0]):
+            problems.append(f"{BENCH_NAME}: bad row for {name}")
+    return problems
+
+
+def run_check(args: argparse.Namespace) -> int:
+    scratch = args.scratch or default_scratch()
+    readme = args.readme.read_text(encoding="utf-8")
+    expected = build_block(args.replies, args.benchmark, scratch)
+    problems = compare(readme, expected)
+    bench = args.benchmark.read_text(encoding="utf-8")
+    problems += check_benchmark(bench)
+    for problem in problems:
+        print(f"error: {problem}", file=sys.stderr)
+    if problems:
+        return 1
+    broken = readme.replace(
+        read_block(readme), change_one_number(read_block(readme)), 1
+    )
+    if not compare(broken, expected):
+        print("error: a changed number was not caught", file=sys.stderr)
+        return 1
+    print("negative case: check failed as expected on a changed number")
+    print("OK: README numbers match the rebuilt numbers")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="reproduce_readme")
+    parser.add_argument("--check", action="store_true", help="compare with README")
+    parser.add_argument("--readme", type=Path, default=ROOT / "README.md")
+    parser.add_argument("--replies", type=Path, default=ROOT / "data" / "replies.jsonl")
+    parser.add_argument("--benchmark", type=Path, default=ROOT / BENCH_NAME)
+    parser.add_argument("--scratch", type=Path, default=None)
+    args = parser.parse_args(argv)
+    try:
+        if args.check:
+            return run_check(args)
+        scratch = args.scratch or default_scratch()
+        print(build_block(args.replies, args.benchmark, scratch))
+    except (ReproduceError, LoadError, OSError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
