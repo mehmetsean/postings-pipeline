@@ -21,7 +21,8 @@ def remote_sentence(family: str, policy: str) -> str:
 def seniority_sentence(family: str, level: str) -> str:
     if family == "A":
         return f"Level: {level.capitalize()}."
-    return f"This is a {level}-level position."
+    article = "an" if level[0] in "aeiou" else "a"
+    return f"This is {article} {level}-level position."
 
 
 def years_sentence(family: str, years: int | None) -> str | None:

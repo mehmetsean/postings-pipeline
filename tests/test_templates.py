@@ -24,6 +24,8 @@ def test_family_h_sentences() -> None:
     assert t.remote_sentence("H", "remote") == "You can work from anywhere you like."
     assert t.remote_sentence("H", "onsite") == "You work from our office every day."
     assert t.seniority_sentence("H", "mid") == "This is a mid-level position."
+    got = t.seniority_sentence("H", "intern")
+    assert got == "This is an intern-level position."
     assert t.years_sentence("H", 0) == "You bring at least 0 years of hands-on work."
     got = t.skills_sentence("H", ["power bi", "sql", "dbt"])
     assert got == "You know your way around Power bi, Sql and Dbt."
