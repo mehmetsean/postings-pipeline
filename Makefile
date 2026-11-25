@@ -1,7 +1,7 @@
 VENV ?= $(if $(TZ_SCRATCH),$(TZ_SCRATCH)/venv-postings-pipeline,.venv)
 BIN = $(VENV)/bin
 
-.PHONY: setup lint types text test data eval-dedup demo all
+.PHONY: setup lint types text test data eval-dedup demo reproduce all
 
 setup:
 	uv venv --clear --python 3.12 $(VENV)
@@ -30,4 +30,7 @@ eval-dedup:
 demo:
 	$(BIN)/python -m postings_pipeline.demo
 
-all: lint types text test
+reproduce:
+	$(BIN)/python scripts/reproduce_readme.py --check
+
+all: lint types text test reproduce

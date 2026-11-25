@@ -1,12 +1,12 @@
 # postings-pipeline spec (v0.1)
 
-Status: steps 1 to 7 of 8 in the build order are built: the schema, the validator, the NOTICE.txt writer, the generator with its tests, the Makefile and the CI workflow, then the normalizer, dedup with the repost and stale rules, the dedup scoring script, the export from generator labels, `report.json` and the CLI, then the extraction core: the provider interface and fake provider, the prompt, the reply parser and check, the retries, the SQLite cache, the regex baseline and `scripts/eval.py`, then the Ollama provider, the replay provider, the recorder, `scripts/record_replies.py`, the committed saved replies and `scripts/eval.py --replies`. Then step 5: extraction inside the run command (regex baseline or replayed model replies), the state file, idempotent reruns and `benchmarks/run.py` with its measured table. Then step 6: the `adapters` module with the Greenhouse, Lever and Ashby readers, the fixtures, the `fetch` command with its `fetch.py` module and the terms notes in DATA.md. Then step 7: `demo.py`, `make demo`, `docs/demo/index.html` and two screenshots. Every sentence about the other steps describes planned behavior or a planned result.
+Status: the schema, validator, generator, dedup, export, extraction (regex baseline, Ollama and replayed replies), the adapters and fetch command, the demo page and the reproduce check are built.
 
 ## Problem
 
-postings-pipeline is planned to be one small, tested Python pipeline that turns raw job posting text into clean, deduplicated, structured records, and that measures how well a local language model and a plain regex baseline extract the fields. It is for learning and portfolio use. Check: `make all` is planned to end with a pass count, and `scripts/reproduce_readme.py --check` is planned to rebuild every number quoted in the README.
+postings-pipeline is one small, tested Python pipeline that turns raw job posting text into clean, deduplicated, structured records, and that measures how well a local language model and a plain regex baseline extract the fields. It is for learning and portfolio use. Check: `make all` ends with a pass count, and `scripts/reproduce_readme.py --check` rebuilds every number quoted in the README.
 
-It is planned to do six jobs on seeded synthetic postings: normalize text, find exact duplicates, near duplicates and reposts, flag stale postings, extract fields, and export the result for a search app. The generator is planned to write the true labels too, so precision and recall are measured, not guessed.
+It does six jobs on seeded synthetic postings: normalize text, find exact duplicates, near duplicates and reposts, flag stale postings, extract fields, and export the result for a search app. The generator writes the true labels too, so precision and recall are measured, not guessed.
 
 ## User and reader
 
@@ -19,7 +19,7 @@ It is planned to do six jobs on seeded synthetic postings: normalize text, find 
 - Stack: Python 3.12 via uv, plain dataclasses, jsonschema, pytest, hypothesis, ruff and mypy strict on `src/`, in a small `src/` layout. httpx (the Ollama provider) and a CLI named `postings-pipeline` are built.
 - Schema: `schemas/posting.schema.json` in this repo is the canonical copy (fields: id, title, company, location, remote_policy, seniority, salary_min, salary_max, currency, skills, years_experience, posted_date, source, url, description). Its SHA-256 is recorded in DATA.md. A test compares the parsed schema (keys, types, enums, required list, nullability) with a hand-written expected structure and checks the recorded hash. Any drift check against the search app copy belongs to the search app repo, not here.
 - Validation: the validator uses jsonschema with a FormatChecker for date and uri, plus two extra rules the schema cannot hold: salary_min is at most salary_max, and salary_min and salary_max are both null or both set. Each rule has a test.
-- Raw records: id, title, company, location, posted_date, source, url and description, as a job board API gives them. Extraction is planned to fill remote_policy, seniority, salary_min, salary_max, currency, skills and years_experience from the description.
+- Raw records: id, title, company, location, posted_date, source, url and description, as a job board API gives them. Extraction fills remote_policy, seniority, salary_min, salary_max, currency, skills and years_experience from the description.
 - Generator: a seeded function makes N synthetic postings from word lists and templates. It writes `postings.jsonl`, `labels.jsonl` (true field values) and `plan.json` (answer key for planted cases, plus the as-of date). Synthetic ids look like `synthetic-000001` and urls use `example.com`.
   - One eval seed and size: seed 1 with N = 500 postings. The demo and the README use only this run. Dedup threshold tuning uses seed 2 with N = 500.
   - Two template families. Family A is the set of phrasings used while writing the regex baseline and the prompt. Family H is a held-out set with different phrasings for salary, years, seniority and skills, kept out of the regex patterns and the prompt text: both use family A phrasings or none. Every posting carries its family in `plan.json`.
@@ -61,7 +61,7 @@ Eight steps with a rough size in lines of code and tests (data files not counted
 5. Incremental runs and benchmark (built). State file, idempotent reruns, `benchmarks/run.py` on 100,000 synthetic postings.
 6. Source adapters (built, about 600 lines). Three readers on fixtures, the live fetch command, DATA.md terms notes.
 7. Demo page (built). `make demo`, the static page, a hand-written inline SVG diagram in place of Mermaid (the page makes no external call), the browser check.
-8. README, `scripts/reproduce_readme.py` (fresh cache in a temp folder), two screenshots, final ADR text (about 400 lines).
+8. README and reproduce check (built). The README final pass, the numbers block, `scripts/reproduce_readme.py --check` and `make reproduce` (rebuilds the block in a temp folder with a fresh cache, checks the benchmark file format and the other numbers in the README, and runs a negative case). The two screenshots belong to step 7. ADRs were written with each step.
 
 ## Data flow
 
@@ -101,7 +101,7 @@ Let n be the number of postings, L the words in a posting, b the size of the lar
   3. Every other member with a later posted_date than the kept one is a repost, whether the match was exact or near.
   4. Every other member with the same posted_date is an exact duplicate if its hash matches the kept one, else a near duplicate.
   5. Stale is a flag on a kept posting, not an outcome: the flag is set if as-of date minus posted_date is more than 60 days (exactly 60 is not stale). A stale posting is still exported, and the stale count goes to report.json. The as-of date is passed in, never read from a clock.
-- LLM or regex: the baseline is the floor. The model is not assumed to win. `scripts/eval.py` prints the baseline for family A and family H apart, and for any provider passed in code. The README is planned to quote the family H numbers once `scripts/reproduce_readme.py` rebuilds them.
+- LLM or regex: the baseline is the floor. The model is not assumed to win. `scripts/eval.py` prints the baseline for family A and family H apart, and for any provider passed in code. The README quotes the family H numbers, and `scripts/reproduce_readme.py --check` rebuilds them.
 - Provider interface (built): one method, so Ollama, fake and a later remote class are interchangeable. The fake provider, the Ollama provider and the replay provider are built.
 - Cache (built): SQLite keyed by model, prompt version and content hash, storing the final outcome (fields, or "failed after 3 attempts" with the reason). A prompt change needs a version bump by hand; a test checks that two versions do not share a key.
 - Retries (built): at most 2 (3 attempts), with no sleeping. The retry prompt adds the validation error of the previous attempt. A failed posting is cached as failed. Failed postings are counted in report.json with their reason (built), so a failed posting is never dropped silently.
@@ -113,7 +113,7 @@ Metrics (built, defined in the `scripts/eval.py` header):
 - Salary compares integers, so "$120k" equals 120000.
 - A failed posting counts as all-null predictions, so it lowers recall.
 
-Constraints: it is planned to run on a laptop with no accounts and small default data so `make all` stays fast. The test suite blocks sockets with an autouse fixture (built). Model tests use the fake provider and an httpx mock transport (built), and Ollama never runs in tests or CI.
+Constraints: it runs on a laptop with no accounts and small default data so `make all` stays fast. The test suite blocks sockets with an autouse fixture (built). Model tests use the fake provider and an httpx mock transport (built), and Ollama never runs in tests or CI.
 
 ## Benchmark plan (built)
 
@@ -129,10 +129,10 @@ The script is `benchmarks/run.py` and the measured table is in `docs/benchmark.m
 
 ## Test plan
 
-The step 1 tests (schema, validator, notice, generator, text check), the step 2 tests (normalizer, dedup, links, scoring, loader, export, pipeline, CLI), the step 3 tests (fake provider, prompt, reply parser and check, retries, cache, regex baseline, metrics, family loader), the step 4 tests and the step 5 tests (run command with extraction, state file, benchmark helpers) and the step 6 tests (readers, ids, live fetch command with a fake fetcher and a fake clock) exist today. Every test below not marked built is planned.
+The step 1 tests (schema, validator, notice, generator, text check), the step 2 tests (normalizer, dedup, links, scoring, loader, export, pipeline, CLI), the step 3 tests (fake provider, prompt, reply parser and check, retries, cache, regex baseline, metrics, family loader), the step 4 tests and the step 5 tests (run command with extraction, state file, benchmark helpers) and the step 6 tests (readers, ids, live fetch command with a fake fetcher and a fake clock), the step 7 tests (demo page) and the step 8 tests (`tests/test_reproduce.py`: the reproduce check, each derived README number and the negative case) exist today. Every test below is built.
 
-- Unit (pytest) is planned to cover: each normalizer rule (built), shingle and Jaccard on hand-made strings (built), outcome rule cases (exact, near, repost, chain A~B~C, tie on posted_date broken by id) (built), stale flag at 60 and 61 days (built), a stale posting still exported (built), reply parser (built), retry count (built), cache key (built), regex patterns (built), schema and the two salary rules (good and bad records) (built), date and uri format checks, adapter id pattern (built), Ollama host refusal (built), bulk file format (alternating `{"index":{"_id":"<id>"}}` action lines and document lines, no index name, one final newline), static file is a top-level array (the bulk and static checks are built), a record with an over-long title left out with its reason and not truncated (built; an over-long description is the same schema check), report.json has no run counters (built), replay provider returns the n-th saved reply for the n-th call of one (model, prompt hash) key, errors on a missing entry, and keeps two models with the same prompt apart (built), the retry prompt contains the previous validation error (built), metric definitions on hand-derived tables (built).
-- Property-based (hypothesis) tests are planned to check that:
+- Unit (pytest) covers: each normalizer rule (built), shingle and Jaccard on hand-made strings (built), outcome rule cases (exact, near, repost, chain A~B~C, tie on posted_date broken by id) (built), stale flag at 60 and 61 days (built), a stale posting still exported (built), reply parser (built), retry count (built), cache key (built), regex patterns (built), schema and the two salary rules (good and bad records) (built), date and uri format checks (built), adapter id pattern (built), Ollama host refusal (built), bulk file format (alternating `{"index":{"_id":"<id>"}}` action lines and document lines, no index name, one final newline), static file is a top-level array (the bulk and static checks are built), a record with an over-long title left out with its reason and not truncated (built; an over-long description is the same schema check), report.json has no run counters (built), replay provider returns the n-th saved reply for the n-th call of one (model, prompt hash) key, errors on a missing entry, and keeps two models with the same prompt apart (built), the retry prompt contains the previous validation error (built), metric definitions on hand-derived tables (built).
+- Property-based (hypothesis) tests check that:
   - the normalizer is idempotent and never raises on any text (built);
   - Jaccard is symmetric, between 0 and 1, and 1 for equal sets (built);
   - dedup is stable under input order: shuffling gives the same outcomes (built);
@@ -145,7 +145,7 @@ The step 1 tests (schema, validator, notice, generator, text check), the step 2 
 - Mutation-style tests (built): remove one planted exact duplicate and its count falls by one; remove one expected-miss near duplicate and the near count is unchanged while kept falls by one; move the stale limit from 60 to 59 days and the stale count rises by the number of postings at exactly 60 days; move it to 61 and the stale count falls by the number at exactly 61 days.
 - Extraction tests (built) use the fake provider with scripted replies: valid JSON, invalid then valid, always invalid (failed after 3 attempts with a reason, stored in the cache as failed, and a warm rerun makes zero calls), valid JSON with a wrong enum value (rejected), thinking block before JSON (stripped). A failed posting is left out of the export and listed in report.json with its reason (built).
 - Adapter tests (built) parse each fixture, reject a fixture with a missing field with a clean error, check that fixture urls use `example.com` only and company names come from the generator word list (set membership checks), run the adapter output through the pipeline, and include a hypothesis test that a reader raises only its own error on any JSON. Live fetch tests (built) use a fake fetcher and a fake clock, never a socket: missing `--out` fails, a path inside the repo (also through a symlink) is refused, requests are at least `MIN_REQUEST_GAP` apart (also as a hypothesis test), and `Retry-After`, a 429 and a remaining count of 0 are waited.
-- Reproduce script: `scripts/reproduce_readme.py --check` is planned to rebuild the accuracy and dedup numbers exactly from the seeded generator and the saved replies, with no Ollama and no 100,000 run. Timing and memory lines are planned to be read from docs/benchmark.md and checked for presence and format only. The script is planned to use a fresh cache in a temp folder, so a stale cache cannot hide a difference. A negative case in the same script is planned to change one README number and expect `--check` to fail.
+- Reproduce script (built): `scripts/reproduce_readme.py --check` rebuilds the accuracy and dedup numbers exactly from the seeded generator and the saved replies, with no Ollama and no 100,000 run. Timing and memory lines are read from docs/benchmark.md and checked for presence and format only. The script uses a fresh cache in a temp folder, so a stale cache cannot hide a difference. A negative case in the same script changes one README number and expects `--check` to fail. `tests/test_reproduce.py` covers it.
 - Lint: ruff, `mypy --strict` on `src/`, a dash check and a banned word check over docs (built).
 - Local full check: `make all` runs every command CI runs (built).
 
@@ -170,7 +170,7 @@ Learning and portfolio software, provided as is. It is not a hiring, legal or em
 
 ## Honest limits
 
-- Accuracy numbers come from synthetic postings written from templates. Family H is planned to reduce template leakage; no leakage measurement exists yet. Real text may differ.
+- Accuracy numbers come from synthetic postings written from templates. Family H is held out to reduce template leakage; no leakage measurement exists yet. Real text may differ.
 - Model results depend on the model tag, the prompt version and the Mac.
 - Near duplicate blocking misses pairs whose company or title text differs.
 - The stale rule uses posted_date only; it does not know whether a posting is still open.
