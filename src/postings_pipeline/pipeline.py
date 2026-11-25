@@ -5,6 +5,7 @@ from datetime import date
 from postings_pipeline.config import DEDUP_THRESHOLD, STALE_LIMIT_DAYS
 from postings_pipeline.dedup import KEEP, classify
 from postings_pipeline.export import build_record
+from postings_pipeline.load import LoadError
 from postings_pipeline.normalize import Normalized, normalize
 from postings_pipeline.outcome import Outcome
 from postings_pipeline.report import build_report
@@ -52,6 +53,12 @@ def run(
     cleaned = [normalize(p) for p in postings]
     raw = {str(p["id"]): p for p in postings}
     decisions = classify(cleaned, as_of, threshold, stale_limit)
+    for clean in sorted(cleaned, key=lambda c: c.id):
+        if decisions[clean.id].outcome == KEEP and clean.posted_date > as_of:
+            raise LoadError(
+                f"posting {clean.id} has posted_date {clean.posted_date} "
+                f"after the as-of date {as_of}"
+            )
     records: list[dict[str, object]] = []
     failed: list[tuple[str, str]] = []
     hashes: dict[str, str] = {}
