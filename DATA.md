@@ -1,0 +1,28 @@
+# Data
+
+All data in this repo is synthetic. No data files are committed: the generator writes them into a folder you choose. Word lists and templates are written by hand in `src/postings_pipeline/words.py` and `src/postings_pipeline/templates.py`. No real posting text is used. Company names are invented, and generated names can match a real business by chance. Location names are real public place names with no link to any employer.
+
+License: all rights reserved, same as the rest of the repository. Every folder the generator writes holds a `NOTICE.txt` with the same notice.
+
+## schemas/posting.schema.json
+
+The canonical posting record shape for this repo. It was copied from the file `data/schema/posting.schema.json` of the repo mehmetsean/postings-search, which keeps its own copy and its own drift check.
+
+SHA-256 of schemas/posting.schema.json: eae827d4788a86587cd471cb9824a307f5346ba51271ef068ccdcbb32c914ed4
+
+Check: `shasum -a 256 schemas/posting.schema.json`. The hash is a record. `tests/test_schema.py` compares it with the file.
+
+## Generator output
+
+Run `make data OUT=DIR`, or `python -m postings_pipeline.generate --seed 1 --n 500 --out DIR`. The folder holds four files.
+
+- `postings.jsonl`: raw fields (id, title, company, location, posted_date, source, url, description). Ids look like `synthetic-000001` and urls use example.com.
+- `labels.jsonl`: the true values of remote_policy, seniority, salary_min, salary_max, currency, skills and years_experience. Currency is USD when the salary is null.
+- `plan.json`: the as-of date and, for each posting, its template family (A or H), its case, the posting it copies or is paired with, its age in days, whether a dedup rule is expected to miss it, the expected outcome and whether it is expected to be stale.
+- `NOTICE.txt`.
+
+Template family A holds the phrasings used while the regex baseline and the prompt are written. Family H holds different phrasings for salary, years, seniority, work mode and skills, and is not read while writing them.
+
+Eval run: seed 1 and 500 postings. Dedup threshold tuning: seed 2 and 500 postings. The as-of date is stored in `plan.json`.
+
+Checks: `tests/test_generate.py` derives every count from `plan.json` and compares it with the planted counts, which `planted_counts` computes from the size and which the test also states as literals for 500 postings.

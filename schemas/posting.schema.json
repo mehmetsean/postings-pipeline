@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Posting",
+  "description": "Posting record. Synthetic data only.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "title",
+    "company",
+    "location",
+    "remote_policy",
+    "seniority",
+    "salary_min",
+    "salary_max",
+    "currency",
+    "skills",
+    "years_experience",
+    "posted_date",
+    "source",
+    "url",
+    "description"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]{8,64}$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "company": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "location": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "remote_policy": {
+      "enum": [
+        "onsite",
+        "hybrid",
+        "remote"
+      ]
+    },
+    "seniority": {
+      "enum": [
+        "intern",
+        "junior",
+        "mid",
+        "senior",
+        "staff",
+        "lead"
+      ]
+    },
+    "salary_min": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "salary_max": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "currency": {
+      "enum": [
+        "USD",
+        "EUR",
+        "GBP"
+      ]
+    },
+    "skills": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 40
+      },
+      "maxItems": 40,
+      "uniqueItems": true
+    },
+    "years_experience": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 40
+    },
+    "posted_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "source": {
+      "enum": [
+        "synthetic",
+        "greenhouse",
+        "lever",
+        "ashby"
+      ]
+    },
+    "url": {
+      "type": "string",
+      "format": "uri"
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 20000
+    }
+  }
+}
