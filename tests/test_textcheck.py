@@ -101,3 +101,19 @@ def test_main_survives_deleted_tracked_file_and_links(tmp_path: Path) -> None:
 def test_repo_itself_is_clean() -> None:
     root = Path(__file__).resolve().parents[1]
     assert textcheck.main(root) == 0
+
+
+def test_falls_back_to_walking_when_not_a_git_repo(tmp_path: Path) -> None:
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "sub" / "a.md").write_text("Plain.\n", encoding="utf-8")
+    found = textcheck.tracked_files(tmp_path)
+    assert tmp_path / "sub" / "a.md" in found
+    assert textcheck.main(tmp_path) == 0
+
+
+def test_fallback_when_git_is_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "a.md").write_text("Plain.\n", encoding="utf-8")
+    monkeypatch.setenv("PATH", str(tmp_path / "nothing"))
+    assert textcheck.tracked_files(tmp_path) == [tmp_path / "a.md"]

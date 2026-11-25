@@ -1,5 +1,8 @@
 import json
+import os
 import random
+import subprocess
+import sys
 from collections import Counter
 from datetime import date, timedelta
 from pathlib import Path
@@ -371,3 +374,51 @@ def test_generator_properties(seed: int, n: int) -> None:
     ages = [e["age_days"] for e in entries]
     assert 60 in ages
     assert 61 in ages
+
+
+def run_cli(out: Path, hash_seed: str) -> None:
+    env = {**os.environ, "PYTHONHASHSEED": hash_seed}
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "postings_pipeline.generate",
+            "--n",
+            "60",
+            "--out",
+            str(out),
+        ],
+        check=True,
+        capture_output=True,
+        env=env,
+    )
+
+
+def test_output_is_byte_equal_under_two_hash_seeds(tmp_path: Path) -> None:
+    first = tmp_path / "one"
+    second = tmp_path / "two"
+    run_cli(first, "1")
+    run_cli(second, "2")
+    names = sorted(p.name for p in first.iterdir())
+    assert names == ["NOTICE.txt", "labels.jsonl", "plan.json", "postings.jsonl"]
+    for name in names:
+        assert (first / name).read_bytes() == (second / name).read_bytes()
+
+
+def test_default_run_matches_the_eval_counts(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert generate.main(["--out", str(tmp_path)]) == 0
+    assert "wrote 500 postings" in capsys.readouterr().out
+    postings, labels, plan = load(tmp_path)
+    assert len(postings) == 500
+    assert len(labels) == 500
+    cases = Counter(entry["case"] for entry in plan["postings"])
+    assert cases["exact_duplicate"] == 25
+    assert cases["near_duplicate"] == 25
+    assert cases["repost"] == 20
+    assert cases["stale"] == 20
+    assert cases["boundary_60"] == 5
+    assert cases["hard_negative"] == 20
+    misses = [e for e in plan["postings"] if e["expected_miss"]]
+    assert len(misses) == 5
