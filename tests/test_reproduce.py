@@ -1,4 +1,5 @@
 import re
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -99,10 +100,20 @@ def test_benchmark_missing_row_and_bad_numbers() -> None:
     assert reproduce.check_benchmark(bad) == [
         "docs/benchmark.md: bad row for extraction, regex baseline"
     ]
-    no_machine = text.replace("Machine: ", "Box: ")
+    no_machine = text.replace("\nMachine: ", "\nBox: ")
     assert reproduce.check_benchmark(no_machine) == [
         "docs/benchmark.md: no machine line"
     ]
+    no_row = text.replace("| Machine |", "| Box |")
+    assert reproduce.check_benchmark(no_row) == ["docs/benchmark.md: no machine row"]
+
+
+def test_machine_patterns_match_exactly_one_real_line_each() -> None:
+    text = BENCHMARK.read_text(encoding="utf-8")
+    line = re.findall(reproduce.MACHINE_LINE, text, re.MULTILINE)
+    row = re.findall(reproduce.MACHINE_ROW, text, re.MULTILINE)
+    assert line == ["Machine: Darwin 27.2.1, Apple M4, 16 GB RAM, Python 3.12.13"]
+    assert row == ["| Machine | Apple M4, 16 GB RAM, macOS |"]
 
 
 def test_check_passes_and_runs_the_negative_case(
@@ -173,7 +184,7 @@ def test_check_reports_a_bad_benchmark(
 ) -> None:
     text = BENCHMARK.read_text(encoding="utf-8")
     copy = tmp_path / "benchmark.md"
-    copy.write_text(text.replace("Machine: ", "Box: "), encoding="utf-8")
+    copy.write_text(text.replace("\nMachine: ", "\nBox: "), encoding="utf-8")
     assert reproduce.main(["--check", "--benchmark", str(copy)]) == 1
     assert "no machine line" in capsys.readouterr().err
 
@@ -184,3 +195,111 @@ def test_check_fails_when_compare_misses_a_change(
     monkeypatch.setattr(reproduce, "compare", lambda readme, expected: [])
     assert reproduce.main(["--check"]) == 1
     assert "was not caught" in capsys.readouterr().err
+
+
+def readme_text() -> str:
+    return README.read_text(encoding="utf-8")
+
+
+def test_claims_pass_on_the_real_readme() -> None:
+    assert reproduce.check_claims(readme_text()) == []
+
+
+def test_phrases_are_the_hand_read_values() -> None:
+    assert reproduce.expected_phrases(ROOT) == [
+        "seed 1 run of 500 postings",
+        "--seed 1 --n 500",
+        "coverage floor of 90 percent",
+        "Only Python 3.12",
+        "at 1366 and 390 pixel widths",
+        "no 100,000 posting run",
+        "5,000 postings or more",
+        "at most one request per second",
+    ]
+
+
+@pytest.mark.parametrize(
+    "old, new",
+    [
+        ("seed 1 run of 500 postings", "seed 1 run of 501 postings"),
+        ("--seed 1 --n 500", "--seed 1 --n 400"),
+        ("coverage floor of 90 percent", "coverage floor of 80 percent"),
+        ("Only Python 3.12", "Only Python 3.13"),
+        ("at 1366 and 390 pixel widths", "at 1280 and 390 pixel widths"),
+        ("at 1366 and 390 pixel widths", "at 1366 and 400 pixel widths"),
+        ("no 100,000 posting run", "no 10,000 posting run"),
+        ("5,000 postings or more", "4,000 postings or more"),
+        ("at most one request per second", "at most two requests per second"),
+    ],
+)
+def test_changed_readme_number_is_caught(old: str, new: str) -> None:
+    text = readme_text()
+    assert old in text
+    problems = reproduce.check_claims(text.replace(old, new))
+    assert problems == [f"README does not contain {old!r}"]
+
+
+def test_check_fails_on_a_changed_claim(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    copy = tmp_path / "README.md"
+    copy.write_text(
+        readme_text().replace("coverage floor of 90", "coverage floor of 95"),
+        encoding="utf-8",
+    )
+    assert reproduce.main(["--check", "--readme", str(copy)]) == 1
+    assert "coverage floor of 90 percent" in capsys.readouterr().err
+
+
+def test_readme_has_no_minutes_claim() -> None:
+    assert "minutes" not in readme_text()
+
+
+def test_png_width_reads_the_header(tmp_path: Path) -> None:
+    good = tmp_path / "a.png"
+    good.write_bytes(
+        b"\x89PNG\r\n\x1a\n"
+        + struct.pack(">I", 13)
+        + b"IHDR"
+        + struct.pack(">I", 77)
+        + b"\x00" * 4
+    )
+    assert reproduce.png_width(good) == 77
+    bad = tmp_path / "b.png"
+    bad.write_bytes(b"not a png at all, just text")
+    with pytest.raises(
+        reproduce.ReproduceError, match=re.escape("b.png: no PNG header")
+    ):
+        reproduce.png_width(bad)
+    short = tmp_path / "c.png"
+    short.write_bytes(b"\x89PNG")
+    with pytest.raises(
+        reproduce.ReproduceError, match=re.escape("c.png: no PNG header")
+    ):
+        reproduce.png_width(short)
+
+
+def test_one_value_missing() -> None:
+    assert reproduce.one_value("a = 4", r"a = (\d)", "x") == "4"
+    with pytest.raises(reproduce.ReproduceError, match=re.escape("x: value not found")):
+        reproduce.one_value("b = 4", r"a = (\d)", "x")
+
+
+def test_check_fails_when_saved_replies_changed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    text = (ROOT / "data" / "replies.jsonl").read_text(encoding="utf-8")
+    changed = text.replace('\\"salary_min\\": 74000', '\\"salary_min\\": 74001', 1)
+    assert changed != text
+    copy = tmp_path / "replies.jsonl"
+    copy.write_text(changed, encoding="utf-8")
+    assert reproduce.main(["--check", "--replies", str(copy)]) == 1
+    assert "numbers block differs" in capsys.readouterr().err
+
+
+def test_a_different_request_gap_needs_a_reworded_readme(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(reproduce.config, "MIN_REQUEST_GAP", 2.0)
+    with pytest.raises(reproduce.ReproduceError, match=re.escape("request gap is not")):
+        reproduce.expected_phrases(ROOT)

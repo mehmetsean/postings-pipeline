@@ -1,6 +1,7 @@
 import argparse
 import os
 import re
+import struct
 import sys
 import tempfile
 from pathlib import Path
@@ -18,6 +19,9 @@ NUMBER = re.compile(r"\d\.\d{3}")
 COUNT = r"\d+"
 SECONDS = r"\d+\.\d{3}"
 RATE = r"\d{1,3}(?:,\d{3})*"
+MACHINE_LINE = r"^Machine: \S.*, Python \d+\.\d+\.\d+$"
+MACHINE_ROW = r"^\| Machine \| \S.* \|$"
+SHOTS = ("demo-desktop", "demo-phone")
 BENCH_ROWS = (
     "dedup, blocking plus Jaccard (sample)",
     "dedup, all pairs (sample)",
@@ -119,8 +123,10 @@ def change_one_number(block: str) -> str:
 
 def check_benchmark(text: str) -> list[str]:
     problems = []
-    if not re.search(r"^Machine: \S.*$", text, re.MULTILINE):
+    if not re.search(MACHINE_LINE, text, re.MULTILINE):
         problems.append(f"{BENCH_NAME}: no machine line")
+    if not re.search(MACHINE_ROW, text, re.MULTILINE):
+        problems.append(f"{BENCH_NAME}: no machine row")
     cells = [SECONDS] * 3
     tail = "".join(f" {cell} \\|" for cell in [COUNT, *cells, RATE, COUNT])
     for name in BENCH_ROWS:
@@ -133,6 +139,54 @@ def check_benchmark(text: str) -> list[str]:
     return problems
 
 
+def png_width(path: Path) -> int:
+    head = path.read_bytes()[:24]
+    if len(head) < 24 or head[:8] != b"\x89PNG\r\n\x1a\n" or head[12:16] != b"IHDR":
+        raise ReproduceError(f"{path.name}: no PNG header")
+    return int(struct.unpack(">I", head[16:20])[0])
+
+
+def one_value(text: str, pattern: str, name: str) -> str:
+    found = re.search(pattern, text, re.MULTILINE)
+    if found is None:
+        raise ReproduceError(f"{name}: value not found")
+    return found.group(1)
+
+
+def expected_phrases(root: Path) -> list[str]:
+    project = (root / "pyproject.toml").read_text(encoding="utf-8")
+    floor = one_value(project, r"--cov-fail-under=(\d+)", "pyproject coverage floor")
+    python = one_value(project, r'^requires-python = ">=(\d+\.\d+)"', "requires-python")
+    widths = sorted(
+        (png_width(root / "docs" / "screenshots" / f"{x}.png") for x in SHOTS),
+        reverse=True,
+    )
+    bench = (root / BENCH_NAME).read_text(encoding="utf-8")
+    sizes = [int(x) for x in re.findall(r"^\| [^|]+ \| (\d+) \|", bench, re.MULTILINE)]
+    if config.MIN_REQUEST_GAP != 1.0:
+        raise ReproduceError("request gap is not one second, reword the README")
+    paging = config.PAGE_SIZE * config.MAX_PAGES
+    seed, size = generate.EVAL_SEED, generate.EVAL_SIZE
+    return [
+        f"seed {seed} run of {size} postings",
+        f"--seed {seed} --n {size}",
+        f"coverage floor of {floor} percent",
+        f"Only Python {python}",
+        f"at {widths[0]} and {widths[1]} pixel widths",
+        f"no {max(sizes):,} posting run",
+        f"{paging:,} postings or more",
+        "at most one request per second",
+    ]
+
+
+def check_claims(readme: str, root: Path = ROOT) -> list[str]:
+    problems = []
+    for phrase in expected_phrases(root):
+        if phrase not in readme:
+            problems.append(f"README does not contain {phrase!r}")
+    return problems
+
+
 def run_check(args: argparse.Namespace) -> int:
     scratch = args.scratch or default_scratch()
     readme = args.readme.read_text(encoding="utf-8")
@@ -140,6 +194,7 @@ def run_check(args: argparse.Namespace) -> int:
     problems = compare(readme, expected)
     bench = args.benchmark.read_text(encoding="utf-8")
     problems += check_benchmark(bench)
+    problems += check_claims(readme)
     for problem in problems:
         print(f"error: {problem}", file=sys.stderr)
     if problems:
