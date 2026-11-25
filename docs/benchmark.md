@@ -78,7 +78,7 @@ Columns: exact match, precision, recall. Skills have no exact match, so that cel
 
 Status: measured. The script is `benchmarks/run.py`. Every number below was printed by it, in three runs one after the other on one machine. Seconds differ between runs; the tables show all three. The raw output of the three runs is in `docs/benchmark-runs.txt` and the tables below are copied from it.
 
-Machine: Darwin 27.2.1, Apple M4, 16 GB RAM, Python 3.12.13
+Machine: macOS 27.2.1, Apple M4, 16 GB RAM, Python 3.12.13
 
 ### Check it
 

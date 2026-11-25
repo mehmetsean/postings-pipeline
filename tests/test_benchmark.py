@@ -150,6 +150,22 @@ def test_a_different_exact_set_stops_before_any_timing() -> None:
         bench.check_exact(one, two, "x")
 
 
+def test_machine_line_names_macos_on_darwin(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(bench.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(bench.platform, "mac_ver", lambda: ("27.2.1", ("", "", ""), ""))
+    monkeypatch.setattr(bench, "cpu_name", lambda: "Apple M4")
+    assert bench.machine_line().startswith("Machine: macOS 27.2.1, Apple M4, ")
+
+
+def test_machine_line_uses_the_release_elsewhere(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(bench.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(bench.platform, "release", lambda: "6.8.0")
+    monkeypatch.setattr(bench, "cpu_name", lambda: "x")
+    assert bench.machine_line().startswith("Machine: Linux 6.8.0, x, ")
+
+
 def test_a_small_run_prints_every_row(scratch: Path) -> None:
     text = bench.run_all(scratch, 1200, 400, 10)
     lines = text.splitlines()

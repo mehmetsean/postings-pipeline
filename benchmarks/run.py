@@ -247,11 +247,13 @@ def cpu_name() -> str:
 
 
 def machine_line() -> str:
-    system = platform.system()
-    version = platform.mac_ver()[0] if system == "Darwin" else platform.release()
+    if platform.system() == "Darwin":
+        system = f"macOS {platform.mac_ver()[0]}"
+    else:
+        system = f"{platform.system()} {platform.release()}"
     ram = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 1024**3
     return (
-        f"Machine: {system} {version}, {cpu_name()}, {ram:.0f} GB RAM, "
+        f"Machine: {system}, {cpu_name()}, {ram:.0f} GB RAM, "
         f"Python {platform.python_version()}"
     )
 
