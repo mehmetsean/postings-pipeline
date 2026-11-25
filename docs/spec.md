@@ -61,7 +61,7 @@ Eight steps with a rough size in lines of code and tests (data files not counted
 5. Incremental runs and benchmark (built). State file, idempotent reruns, `benchmarks/run.py` on 100,000 synthetic postings.
 6. Source adapters (built, about 600 lines). Three readers on fixtures, the live fetch command, DATA.md terms notes.
 7. Demo page (built). `make demo`, the static page, a hand-written inline SVG diagram in place of Mermaid (the page makes no external call), the browser check.
-8. README, `scripts/reproduce_readme.py` (fresh cache in a temp folder), two screenshots, final ADR text (about 400 lines).
+8. README and reproduce check (built). The README final pass, the numbers block, `scripts/reproduce_readme.py --check` and `make reproduce` (rebuilds the block in a temp folder with a fresh cache, checks the benchmark file format and the other numbers in the README, and runs a negative case). The two screenshots belong to step 7. ADRs were written with each step.
 
 ## Data flow
 
