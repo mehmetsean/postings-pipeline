@@ -29,7 +29,7 @@ postings-pipeline is planned to turn raw job posting text into clean, deduplicat
 - The Lever reader takes the posted date from `createdAt`, which the Lever README field table does not list, so a live Lever run is not checked against the docs. Live replies are not covered by any test.
 - The Greenhouse reader takes the posted date from `updated_at`, which moves on every edit, so on real data the stale and repost rules see edited postings as new.
 - One bad posting rejects the whole batch. This is strict by design: nothing is written when any posting fails the reader.
-- Lever paging is tested only with a fake fetcher. A Lever board with more than 5,000 postings fails with an error.
+- Lever paging is tested only with a fake fetcher. A Lever board with 5,000 postings or more fails with an error.
 - The regex baseline matches family A phrasings, so on fetched postings it finds no work mode and the run command lists them in `report.json` as failed.
 - Model rows of the benchmark replay saved replies. They do not time a live model.
 - Dedup blocks on company and title, so a near duplicate with changed company or title text is missed. The generator plants such cases and the scoring script reports recall with and without them.

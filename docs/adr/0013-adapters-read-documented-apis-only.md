@@ -13,4 +13,4 @@ Decision: the second option. `adapters.py` turns a parsed reply into raw posting
 
 Consequence: tests use an injected fake fetcher and a fake clock, so no test opens a socket (`tests/test_sockets.py` checks that the guard is in place). Live replies are not checked by any test. The Lever date field is not in the README field table, so a live Lever run is unchecked against the docs.
 
-Ids that differ only by case, such as `Job_One` and `job_one`, map to the same lowercase id, so the reader refuses the second one as a duplicate.
+Ids that differ only by case, such as `ABC` and `abc`, map to the same lowercase id, so the reader refuses the second one as a duplicate.
