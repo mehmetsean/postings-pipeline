@@ -28,7 +28,7 @@ def field_validator() -> Draft202012Validator:
 _VALIDATOR = field_validator()
 
 
-def find_object(text: str) -> object:
+def find_object(text: str) -> dict[str, Any]:
     decoder = json.JSONDecoder()
     start = text.find("{")
     while start != -1:
@@ -43,10 +43,7 @@ def find_object(text: str) -> object:
 
 def parse_reply(reply: str) -> dict[str, Any]:
     text = THINK.sub("", reply)
-    value = find_object(text)
-    if not isinstance(value, dict):
-        raise ReplyError("the reply is not a JSON object")
-    return value
+    return find_object(text)
 
 
 def check_fields(fields: dict[str, Any]) -> list[str]:
