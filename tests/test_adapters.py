@@ -303,3 +303,17 @@ def test_readers_only_raise_adapter_errors(data: object) -> None:
         except AdapterError:
             continue
         assert isinstance(rows, list)
+
+
+def test_null_value_counts_as_missing() -> None:
+    data = json.loads(text_of("lever"))
+    data[0]["text"] = None
+    fails("lever", data, "lever job 1: missing field text")
+
+
+def test_date_without_a_zone_is_taken_as_written() -> None:
+    data = json.loads(text_of("greenhouse"))
+    data["jobs"][0]["updated_at"] = "2026-06-10T23:59:00"
+    data["jobs"][1]["updated_at"] = "2026-06-11"
+    rows = read_source("greenhouse", json.dumps(data), COMPANIES[0])
+    assert [r["posted_date"] for r in rows] == ["2026-06-10", "2026-06-11"]

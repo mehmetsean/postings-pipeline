@@ -1,0 +1,180 @@
+import json
+import re
+import time
+import urllib.error
+import urllib.request
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+from postings_pipeline import config
+from postings_pipeline.adapters import READERS, SOURCES
+from postings_pipeline.load import LoadError, parse
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+OUT_NAME = "postings.jsonl"
+BOARD = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
+WAIT_SECONDS = re.compile(r"[0-9]{1,9}")
+URLS = {
+    "greenhouse": "https://boards-api.greenhouse.io/v1/boards/{board}/jobs?content=true",
+    "lever": "https://api.lever.co/v0/postings/{board}?mode=json&skip={skip}&limit={limit}",
+    "ashby": "https://api.ashbyhq.com/posting-api/job-board/{board}",
+}
+
+
+class FetchError(LoadError):
+    pass
+
+
+@dataclass
+class Response:
+    status: int
+    headers: dict[str, str]
+    body: bytes
+
+
+Fetcher = Callable[[str, dict[str, str]], Response]
+
+
+class Throttle:
+    def __init__(
+        self,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self.clock = clock
+        self.sleep = sleep
+        self.last: float | None = None
+        self.not_before = 0.0
+
+    def wait(self) -> None:
+        due = self.not_before
+        if self.last is not None:
+            due = max(due, self.last + config.MIN_REQUEST_GAP)
+        now = self.clock()
+        if due > now:
+            self.sleep(due - now)
+        self.last = self.clock()
+
+    def hold(self, seconds: float) -> None:
+        until = self.clock() + min(seconds, config.MAX_WAIT)
+        self.not_before = max(self.not_before, until)
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
+        return None
+
+
+def make_opener() -> urllib.request.OpenerDirector:
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+
+
+def urllib_fetcher(
+    url: str,
+    headers: dict[str, str],
+    opener: urllib.request.OpenerDirector | None = None,
+) -> Response:
+    request = urllib.request.Request(url, headers=headers, method="GET")
+    use = opener or make_opener()
+    try:
+        with use.open(request, timeout=config.REQUEST_TIMEOUT) as reply:
+            body = reply.read(config.MAX_BODY_BYTES + 1)
+            status = reply.status
+            found = {k.lower(): v for k, v in reply.headers.items()}
+    except urllib.error.HTTPError as error:
+        found = {k.lower(): v for k, v in error.headers.items()}
+        return Response(error.code, found, b"")
+    except (urllib.error.URLError, OSError):
+        raise FetchError("request failed") from None
+    if len(body) > config.MAX_BODY_BYTES:
+        raise FetchError(f"reply is larger than {config.MAX_BODY_BYTES} bytes")
+    return Response(status, found, body)
+
+
+def hold_for(reply: Response, throttle: Throttle) -> None:
+    after = reply.headers.get("retry-after", "")
+    if WAIT_SECONDS.fullmatch(after):
+        throttle.hold(float(after))
+    elif reply.status == 429 or reply.headers.get("x-ratelimit-remaining") == "0":
+        throttle.hold(config.MAX_WAIT)
+
+
+def get_body(url: str, source: str, fetcher: Fetcher, throttle: Throttle) -> str:
+    headers = {"User-Agent": config.USER_AGENT, "Accept": "application/json"}
+    for _ in range(config.MAX_TRIES):
+        throttle.wait()
+        reply = fetcher(url, headers)
+        hold_for(reply, throttle)
+        if reply.status == 429:
+            continue
+        if reply.status != 200:
+            raise FetchError(f"{source}: status {reply.status}")
+        try:
+            return reply.body.decode("utf-8")
+        except UnicodeDecodeError:
+            raise FetchError(f"{source}: reply is not UTF-8") from None
+    raise FetchError(f"{source}: rate limited after {config.MAX_TRIES} tries")
+
+
+def parse_body(text: str, source: str) -> object:
+    try:
+        return parse(text, source)
+    except LoadError as error:
+        raise FetchError(str(error)) from None
+
+
+def lever_pages(board: str, fetcher: Fetcher, throttle: Throttle) -> list[object]:
+    items: list[object] = []
+    for page in range(config.MAX_PAGES):
+        skip = page * config.PAGE_SIZE
+        url = URLS["lever"].format(board=board, skip=skip, limit=config.PAGE_SIZE)
+        data = parse_body(get_body(url, "lever", fetcher, throttle), "lever")
+        if not isinstance(data, list):
+            raise FetchError("lever: top level is not a list")
+        items.extend(data)
+        if len(data) < config.PAGE_SIZE:
+            return items
+    raise FetchError(f"lever: more than {config.MAX_PAGES} pages")
+
+
+def fetch_postings(
+    source: str, board: str, company: str, fetcher: Fetcher, throttle: Throttle
+) -> list[dict[str, object]]:
+    if source not in SOURCES:
+        raise FetchError(f"unknown source {source[:40]}")
+    if not config.LIVE_ALLOWED.get(source, False):
+        raise FetchError(f"{source} is fixture-only, live fetch refused")
+    if not BOARD.fullmatch(board):
+        raise FetchError("board token is not valid")
+    data: object
+    if source == "lever":
+        data = lever_pages(board, fetcher, throttle)
+    else:
+        url = URLS[source].format(board=board)
+        data = parse_body(get_body(url, source, fetcher, throttle), source)
+    return READERS[source](data, company)
+
+
+def inside(path: Path, repo: Path) -> bool:
+    return path == repo or repo in path.parents
+
+
+def check_out(out: Path, repo: Path = REPO_ROOT) -> Path:
+    root = repo.resolve()
+    found = out.resolve()
+    if inside(found, root):
+        raise FetchError("--out must be outside the repo")
+    if found.exists() and not found.is_dir():
+        raise FetchError("--out must be a folder")
+    if inside((found / OUT_NAME).resolve(), root):
+        raise FetchError(f"{OUT_NAME} must be outside the repo")
+    return found
+
+
+def write_postings(out: Path, rows: list[dict[str, object]]) -> Path:
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / OUT_NAME
+    lines = [json.dumps(row, ensure_ascii=False) + "\n" for row in rows]
+    path.write_text("".join(lines), encoding="utf-8", newline="\n")
+    return path

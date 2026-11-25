@@ -4,10 +4,12 @@ import time
 from datetime import date
 from pathlib import Path
 
-from postings_pipeline import pipeline
+from postings_pipeline import fetch, pipeline
+from postings_pipeline.adapters import SOURCES
 from postings_pipeline.cache import Cache
 from postings_pipeline.export import BULK_NAME, STATIC_NAME, write_export
 from postings_pipeline.extract import Extractor, regex_outcome
+from postings_pipeline.fetch import Fetcher, Throttle
 from postings_pipeline.load import LoadError, load_as_of, load_labels, load_postings
 from postings_pipeline.notice import NOTICE_NAME
 from postings_pipeline.provider import ProviderError
@@ -119,7 +121,37 @@ def print_counters(
     print(f"seconds: {time.perf_counter() - started:.2f}")
 
 
-def main(argv: list[str] | None = None) -> int:
+def fetch_command(
+    args: argparse.Namespace, fetcher: Fetcher | None, throttle: Throttle | None
+) -> int:
+    try:
+        out = fetch.check_out(args.out)
+        rows = fetch.fetch_postings(
+            args.source,
+            args.board,
+            args.company,
+            fetcher or fetch.urllib_fetcher,
+            throttle or Throttle(),
+        )
+        fetch.write_postings(out, rows)
+    except LoadError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    except OSError as error:
+        print(
+            f"error: cannot write the output: {error.strerror or error}",
+            file=sys.stderr,
+        )
+        return 1
+    print(f"postings written: {len(rows)}")
+    return 0
+
+
+def main(
+    argv: list[str] | None = None,
+    fetcher: Fetcher | None = None,
+    throttle: Throttle | None = None,
+) -> int:
     parser = argparse.ArgumentParser(prog="postings-pipeline")
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser("run", help="clean, dedup and export a postings folder")
@@ -130,7 +162,14 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--replies", type=Path, default=None)
     run.add_argument("--cache", type=Path, default=None)
     run.add_argument("--state", type=Path, default=None)
+    pull = commands.add_parser("fetch", help="download postings from a job board")
+    pull.add_argument("--source", choices=SOURCES, required=True)
+    pull.add_argument("--board", required=True)
+    pull.add_argument("--company", required=True)
+    pull.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
+    if args.command == "fetch":
+        return fetch_command(args, fetcher, throttle)
     return run_command(args)
 
 
