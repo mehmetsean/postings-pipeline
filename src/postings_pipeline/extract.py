@@ -1,3 +1,4 @@
+from postings_pipeline.baseline import regex_extract
 from postings_pipeline.cache import Cache, cache_key
 from postings_pipeline.normalize import clean_text
 from postings_pipeline.outcome import Outcome, done, failed
@@ -49,3 +50,7 @@ class Extractor:
                 error = str(problem)
             prompt = retry_prompt(first, error)
         return failed(f"failed after {MAX_ATTEMPTS} attempts: {error}")
+
+
+def regex_outcome(text: str) -> Outcome:
+    return done(regex_extract(text))

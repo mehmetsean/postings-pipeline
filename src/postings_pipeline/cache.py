@@ -3,6 +3,7 @@ import json
 import sqlite3
 from pathlib import Path
 
+from postings_pipeline.load import LoadError
 from postings_pipeline.outcome import Outcome, done, failed
 from postings_pipeline.reply import check_fields
 
@@ -40,24 +41,48 @@ def unpack(value: str) -> Outcome | None:
 
 class Cache:
     def __init__(self, path: Path | str) -> None:
-        self.db = sqlite3.connect(str(path))
-        self.db.execute(TABLE)
-        self.db.commit()
+        self.path = str(path)
+        self.db: sqlite3.Connection | None = None
+
+    def bad(self) -> LoadError:
+        return LoadError(f"{Path(self.path).name}: not a usable cache file")
+
+    def open(self) -> sqlite3.Connection:
+        if self.db is None:
+            try:
+                if self.path != ":memory:":
+                    Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+                self.db = sqlite3.connect(self.path)
+                self.db.execute(TABLE)
+                self.db.commit()
+            except (OSError, sqlite3.Error):
+                self.close()
+                raise self.bad() from None
+        return self.db
 
     def get(self, key: str) -> Outcome | None:
-        row = self.db.execute(
-            "SELECT value FROM outcomes WHERE key = ?", (key,)
-        ).fetchone()
+        if self.db is None and self.path != ":memory:":
+            if not Path(self.path).exists():
+                return None
+        try:
+            sql = "SELECT value FROM outcomes WHERE key = ?"
+            row = self.open().execute(sql, (key,)).fetchone()
+        except sqlite3.Error:
+            raise self.bad() from None
         if row is None:
             return None
         return unpack(str(row[0]))
 
     def put(self, key: str, outcome: Outcome) -> None:
-        self.db.execute(
-            "INSERT OR REPLACE INTO outcomes (key, value) VALUES (?, ?)",
-            (key, pack(outcome)),
-        )
-        self.db.commit()
+        db = self.open()
+        try:
+            sql = "INSERT OR REPLACE INTO outcomes (key, value) VALUES (?, ?)"
+            db.execute(sql, (key, pack(outcome)))
+            db.commit()
+        except sqlite3.Error:
+            raise self.bad() from None
 
     def close(self) -> None:
-        self.db.close()
+        if self.db is not None:
+            self.db.close()
+            self.db = None

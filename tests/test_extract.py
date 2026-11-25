@@ -180,6 +180,7 @@ def test_unpack_rejects_bad_shapes() -> None:
 def test_corrupt_cache_row_is_asked_again(tmp_path: Path) -> None:
     extractor, fake = make(tmp_path, [GOOD_REPLY])
     key = cache_key("fake-model", PROMPT_VERSION, TEXT)
+    extractor.cache.open()  # type: ignore[union-attr]
     db = sqlite3.connect(str(tmp_path / "c.db"))
     db.execute("INSERT INTO outcomes VALUES (?, ?)", (key, "garbage"))
     db.commit()

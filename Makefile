@@ -18,7 +18,7 @@ text:
 	$(BIN)/python -m postings_pipeline.textcheck
 
 test:
-	$(BIN)/pytest
+	BENCH_SCRATCH=$(VENV)-bench $(BIN)/pytest
 
 data:
 	@test -n "$(OUT)" || { echo "error: set OUT, for example make data OUT=/path/to/folder"; exit 1; }

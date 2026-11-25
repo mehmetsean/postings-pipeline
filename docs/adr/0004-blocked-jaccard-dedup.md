@@ -6,7 +6,7 @@ Context: the pipeline must find exact duplicates, near duplicates and reposts in
 
 Options:
 
-- All pairs with word-shingle Jaccard: the cost grows with the square of the number of postings times the words in a posting. It is planned as a reference for small sizes in the planned benchmark.
+- All pairs with word-shingle Jaccard: the cost grows with the square of the number of postings times the words in a posting. It is the reference for the 5,000 posting sample in `benchmarks/run.py`; the result is in `docs/benchmark.md`.
 - MinHash with locality sensitive hashing: not built and not measured here.
 - Block on the normalized (company, title) key, then 3-word shingle Jaccard inside each block.
 

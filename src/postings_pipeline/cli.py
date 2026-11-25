@@ -1,34 +1,122 @@
 import argparse
 import sys
+import time
 from datetime import date
 from pathlib import Path
 
 from postings_pipeline import pipeline
-from postings_pipeline.export import write_export
+from postings_pipeline.cache import Cache
+from postings_pipeline.export import BULK_NAME, STATIC_NAME, write_export
+from postings_pipeline.extract import Extractor, regex_outcome
 from postings_pipeline.load import LoadError, load_as_of, load_labels, load_postings
-from postings_pipeline.report import write_report
+from postings_pipeline.notice import NOTICE_NAME
+from postings_pipeline.provider import ProviderError
+from postings_pipeline.replay import ReplayProvider, load_replies, models_in
+from postings_pipeline.report import REPORT_NAME, write_report
+from postings_pipeline.state import STATE_NAME, compare, load_state, save_state
+
+REGEX = "regex"
+CACHE_NAME = "cache.sqlite"
 
 
-def run_command(source: Path, out: Path, as_of: date | None) -> int:
+def build_extractor(
+    name: str, replies: Path | None, cache_path: Path
+) -> tuple[pipeline.Extract, Extractor | None]:
+    if name == REGEX:
+        return regex_outcome, None
+    if replies is None:
+        raise LoadError(f"--extract {name} needs --replies FILE")
+    saved = load_replies(replies)
+    if name not in models_in(saved):
+        raise LoadError(f"{replies.name}: no saved replies for model {name}")
+    extractor = Extractor(ReplayProvider(name, saved), name, Cache(cache_path))
+    return extractor.extract, extractor
+
+
+def path_error(source: Path, out: Path, state: Path, cache: Path | None) -> str:
+    taken = [BULK_NAME, STATIC_NAME, REPORT_NAME, NOTICE_NAME]
+    exports = {(out / name).resolve() for name in taken}
+    pairs = [("--state", state)] + ([("--cache", cache)] if cache else [])
+    for label, path in pairs:
+        found = path.resolve()
+        if found.is_dir() or (found.parent.exists() and not found.parent.is_dir()):
+            return f"{label} must be a file path"
+        if source.resolve() in found.parents:
+            return f"{label} must be outside --in"
+        if found in exports:
+            return f"{label} must not be an export or report file of --out"
+    if cache is not None and cache.resolve() == state.resolve():
+        return "--state and --cache must be different files"
+    return ""
+
+
+def run_command(args: argparse.Namespace) -> int:
+    source, out, name = args.source, args.out, args.extract
     if source.resolve() == out.resolve():
         print("error: --out must be a different folder than --in", file=sys.stderr)
         return 1
+    if name is None and (args.replies or args.cache or args.state):
+        print("error: --replies, --cache and --state need --extract", file=sys.stderr)
+        return 1
+    if name == REGEX and (args.replies or args.cache):
+        print("error: --replies and --cache need a model name", file=sys.stderr)
+        return 1
+    started = time.perf_counter()
+    state_path = args.state or out / STATE_NAME
+    if name is not None:
+        cache_arg = None if name == REGEX else args.cache or out / CACHE_NAME
+        wrong = path_error(source, out, state_path, cache_arg)
+        if wrong:
+            print(f"error: {wrong}", file=sys.stderr)
+            return 1
+    extractor = None
     try:
         postings = load_postings(source)
-        labels = load_labels(source)
-        day = as_of or load_as_of(source)
-    except LoadError as error:
+        labels = load_labels(source) if name is None else {}
+        day = args.as_of or load_as_of(source)
+        extract = None
+        old: dict[str, str] = {}
+        if name is not None:
+            old = load_state(state_path)
+            cache_path = args.cache or out / CACHE_NAME
+            extract, extractor = build_extractor(name, args.replies, cache_path)
+        result = pipeline.run(postings, labels, day, extract=extract)
+    except (LoadError, ProviderError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
-    result = pipeline.run(postings, labels, day)
-    write_export(out, result.records)
-    write_report(out, result.report)
+    finally:
+        if extractor is not None and extractor.cache is not None:
+            extractor.cache.close()
+    try:
+        write_export(out, result.records)
+        write_report(out, result.report)
+        if name is not None:
+            save_state(state_path, result.hashes)
+    except OSError as error:
+        print(
+            f"error: cannot write the output: {error.strerror or error}",
+            file=sys.stderr,
+        )
+        return 1
     failed = result.report["failed"]
     assert isinstance(failed, list)
     print(f"postings read: {len(postings)}")
     print(f"exported: {len(result.records)}")
     print(f"failed: {len(failed)}")
+    if name is not None:
+        print_counters(name, extractor, compare(old, result.hashes), started)
     return 0
+
+
+def print_counters(
+    name: str, extractor: Extractor | None, changes: dict[str, int], started: float
+) -> None:
+    print(f"extractor: {name}")
+    print(f"model calls: {extractor.model_calls if extractor else 0}")
+    print(f"cache hits: {extractor.cache_hits if extractor else 0}")
+    for key in ("new", "changed", "unchanged", "removed"):
+        print(f"{key} since last run: {changes[key]}")
+    print(f"seconds: {time.perf_counter() - started:.2f}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -38,8 +126,12 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--in", dest="source", type=Path, required=True)
     run.add_argument("--out", type=Path, required=True)
     run.add_argument("--as-of", type=date.fromisoformat, default=None)
+    run.add_argument("--extract", default=None, help="regex or a model name")
+    run.add_argument("--replies", type=Path, default=None)
+    run.add_argument("--cache", type=Path, default=None)
+    run.add_argument("--state", type=Path, default=None)
     args = parser.parse_args(argv)
-    return run_command(args.source, args.out, args.as_of)
+    return run_command(args)
 
 
 if __name__ == "__main__":
