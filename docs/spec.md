@@ -151,7 +151,7 @@ The step 1 tests (schema, validator, notice, generator, text check), the step 2 
 
 ## Demo plan
 
-`make demo` generates the eval run (seed 1, N = 500), runs the pipeline with the regex baseline and the saved model replies, and writes `docs/demo/index.html`: the run report (counts by outcome), precision and recall per field for baseline and models (family A and H apart), one near duplicate pair with the matched shingles, and the benchmark table. Plain CSS design tokens, works on a phone, keyboard reachable, no external calls. The page says "synthetic data" and its footer carries the license notice and the disclaimer. Two PNG screenshots are under `docs/screenshots/`, taken with `tools/browser-check --shot`, under 300 KB each, cleaned with `python3 scripts/png_meta.py strip`. The browser check printed `RESULT: PASS` at desktop and phone widths.
+`make demo` generates the eval run (seed 1, N = 500), runs the pipeline with the regex baseline and the saved model replies, and writes `docs/demo/index.html`: the run report (counts by outcome), precision and recall per field for baseline and models (family A and H apart), one near duplicate pair with the matched shingles, and the benchmark table. Plain CSS design tokens, has a viewport tag and tabbable table regions, no external calls. The page says "synthetic data" and its footer carries the license notice and the disclaimer. Two PNG screenshots are under `docs/screenshots/`, under 300 KB each and cleaned of metadata.
 
 ## DATA.md and ATS API terms plan
 
