@@ -21,7 +21,7 @@ Run `make data OUT=DIR`, or `python -m postings_pipeline.generate --seed 1 --n 5
 - `plan.json`: the as-of date and, for each posting, its template family (A or H), its case, the posting it copies or is paired with, its age in days, whether a dedup rule is expected to miss it, the expected outcome and whether it is expected to be stale.
 - `NOTICE.txt`.
 
-Template family A holds the phrasings used while the regex baseline and the prompt are written. Family H holds different phrasings for salary, years, seniority, work mode and skills, and is not read while writing them.
+Template family A holds the phrasings the regex baseline matches. Family H holds different phrasings for salary, years, seniority, work mode and skills, and no regex pattern or prompt text is taken from it. Check: `tests/test_baseline.py` builds its input from the family A sentences only.
 
 Eval run: seed 1 and 500 postings. Dedup threshold tuning: seed 2 and 500 postings. The as-of date is stored in `plan.json`.
 
