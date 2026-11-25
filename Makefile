@@ -21,6 +21,7 @@ test:
 	$(BIN)/pytest
 
 data:
+	@test -n "$(OUT)" || { echo "error: set OUT, for example make data OUT=/path/to/folder"; exit 1; }
 	$(BIN)/python -m postings_pipeline.generate --seed 1 --n 500 --out $(OUT)
 
 all: lint types text test
