@@ -40,6 +40,21 @@ def test_double_escaped_markup_is_removed() -> None:
     assert clean_text("&amp;lt;b&amp;gt;x") == "x"
 
 
+def test_comparison_signs_in_prose_are_kept() -> None:
+    text = "Pay is 5 < 10 and years > 3 required"
+    assert clean_text(text) == text
+
+
+def test_letter_after_less_than_starts_a_tag_and_comments_stay() -> None:
+    assert clean_text("a<b and c>d") == "a d"
+    assert clean_text("x <!-- note --> y") == "x <!-- note --> y"
+
+
+def test_entities_are_decoded_until_the_text_is_stable() -> None:
+    assert clean_text("5 &amp;lt; 6") == "5 < 6"
+    assert clean_text(clean_text("5 &amp;lt; 6")) == "5 < 6"
+
+
 def test_company_suffixes_are_trimmed() -> None:
     assert clean_company("Alder Works, Inc.") == "Alder Works"
     assert clean_company("Alder Works LLC") == "Alder Works"

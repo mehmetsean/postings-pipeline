@@ -112,7 +112,7 @@ def test_machine_patterns_match_exactly_one_real_line_each() -> None:
     text = BENCHMARK.read_text(encoding="utf-8")
     line = re.findall(reproduce.MACHINE_LINE, text, re.MULTILINE)
     row = re.findall(reproduce.MACHINE_ROW, text, re.MULTILINE)
-    assert line == ["Machine: Darwin 27.2.1, Apple M4, 16 GB RAM, Python 3.12.13"]
+    assert line == ["Machine: macOS 27.2.1, Apple M4, 16 GB RAM, Python 3.12.13"]
     assert row == ["| Machine | Apple M4, 16 GB RAM, macOS |"]
 
 
@@ -143,6 +143,51 @@ def test_check_fails_on_a_missing_readme(
 ) -> None:
     assert reproduce.main(["--check", "--readme", str(tmp_path / "none.md")]) == 1
     assert "error:" in capsys.readouterr().err
+
+
+def missing_message(path: Path) -> str:
+    return f"error: {path} not found, run from a repo checkout or pass the path\n"
+
+
+def test_missing_default_readme_gives_a_clear_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(reproduce, "ROOT", tmp_path)
+    assert reproduce.main(["--check"]) == 1
+    assert capsys.readouterr().err == missing_message(tmp_path / "README.md")
+
+
+def test_missing_default_replies_gives_a_clear_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(reproduce, "ROOT", tmp_path)
+    (tmp_path / "README.md").write_text("x", encoding="utf-8")
+    assert reproduce.main(["--check"]) == 1
+    assert capsys.readouterr().err == missing_message(
+        tmp_path / "data" / "replies.jsonl"
+    )
+    assert reproduce.main([]) == 1
+    assert capsys.readouterr().err == missing_message(
+        tmp_path / "data" / "replies.jsonl"
+    )
+
+
+def test_missing_default_benchmark_gives_a_clear_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(reproduce, "ROOT", tmp_path)
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "replies.jsonl").write_text("", encoding="utf-8")
+    assert reproduce.main([]) == 1
+    assert capsys.readouterr().err == missing_message(
+        tmp_path / "docs" / "benchmark.md"
+    )
 
 
 def test_print_mode_writes_the_block(capsys: pytest.CaptureFixture[str]) -> None:

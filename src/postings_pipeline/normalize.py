@@ -4,7 +4,7 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import date
 
-TAG = re.compile(r"<[^>]*>")
+TAG = re.compile(r"</?[A-Za-z][^<>]*>")
 SUFFIX = re.compile(
     r"[,\s]+(inc|incorporated|llc|ltd|limited|corp|corporation|co|gmbh|plc)\.?$",
     re.IGNORECASE,

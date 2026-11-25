@@ -219,6 +219,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--scratch", type=Path, default=None)
     args = parser.parse_args(argv)
     try:
+        needed = [args.replies, args.benchmark]
+        for path in [args.readme, *needed] if args.check else needed:
+            if not path.exists():
+                raise ReproduceError(
+                    f"{path} not found, run from a repo checkout or pass the path"
+                )
         if args.check:
             return run_check(args)
         scratch = args.scratch or default_scratch()

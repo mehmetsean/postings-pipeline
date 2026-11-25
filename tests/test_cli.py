@@ -73,6 +73,35 @@ def test_missing_plan_without_as_of_is_an_error(
     assert run(source, tmp_path / "out", "--as-of", "2026-06-30") == 0
 
 
+def write_one_posting(source: Path, posted: str) -> None:
+    source.mkdir()
+    row = {
+        "id": "hand-000001",
+        "title": "Billing Analyst",
+        "company": "Alder Works",
+        "location": "Austin, TX",
+        "posted_date": posted,
+        "source": "hand",
+        "url": "https://example.com/1",
+        "description": "Plain text.",
+    }
+    (source / "postings.jsonl").write_text(json.dumps(row) + "\n", encoding="utf-8")
+
+
+def test_posting_after_the_as_of_date_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_one_posting(tmp_path / "in", "2026-06-10")
+    args = ["--extract", "regex"]
+    assert run(tmp_path / "in", tmp_path / "out", "--as-of", "2026-06-09", *args) == 1
+    assert capsys.readouterr().err == (
+        "error: posting hand-000001 has posted_date 2026-06-10 after the as-of date "
+        "2026-06-09\n"
+    )
+    assert not (tmp_path / "out").exists()
+    assert run(tmp_path / "in", tmp_path / "out", "--as-of", "2026-06-10", *args) == 0
+
+
 def test_bad_input_is_a_clean_error(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

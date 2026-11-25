@@ -1,5 +1,5 @@
 Run 1
-Machine: Darwin 27.2.1, Apple M4, 16 GB RAM, Python 3.12.13
+Machine: macOS 27.2.1, Apple M4, 16 GB RAM, Python 3.12.13
 Data: 100000 postings in repeat mode, a 5000 posting sample
 Exact duplicate check: passed. Sample: 450 exact pairs in both methods. Normalize: 18000 postings in exact duplicate sets in both loops.
 Block size b at 100000 postings: largest 13, average 2.40 (41692 blocks)
@@ -29,7 +29,7 @@ Model rows replay saved replies: they time the pipeline and the
 cache, not a live model. Peak MB includes loading the data.
 
 Run 2
-Machine: Darwin 27.2.1, Apple M4, 16 GB RAM, Python 3.12.13
+Machine: macOS 27.2.1, Apple M4, 16 GB RAM, Python 3.12.13
 Data: 100000 postings in repeat mode, a 5000 posting sample
 Exact duplicate check: passed. Sample: 450 exact pairs in both methods. Normalize: 18000 postings in exact duplicate sets in both loops.
 Block size b at 100000 postings: largest 13, average 2.40 (41692 blocks)
@@ -59,7 +59,7 @@ Model rows replay saved replies: they time the pipeline and the
 cache, not a live model. Peak MB includes loading the data.
 
 Run 3
-Machine: Darwin 27.2.1, Apple M4, 16 GB RAM, Python 3.12.13
+Machine: macOS 27.2.1, Apple M4, 16 GB RAM, Python 3.12.13
 Data: 100000 postings in repeat mode, a 5000 posting sample
 Exact duplicate check: passed. Sample: 450 exact pairs in both methods. Normalize: 18000 postings in exact duplicate sets in both loops.
 Block size b at 100000 postings: largest 13, average 2.40 (41692 blocks)
