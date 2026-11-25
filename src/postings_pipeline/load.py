@@ -1,0 +1,106 @@
+import json
+from datetime import date
+from pathlib import Path
+
+from postings_pipeline.schema import LABEL_FIELDS, RAW_FIELDS
+
+SHOW = 80
+
+
+class LoadError(ValueError):
+    pass
+
+
+def short(value: object) -> str:
+    return str(value)[:SHOW]
+
+
+def no_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    found: dict[str, object] = {}
+    for key, value in pairs:
+        if key in found:
+            raise LoadError(f"duplicate key {short(key)}")
+        found[key] = value
+    return found
+
+
+def read_text(path: Path) -> str:
+    try:
+        return path.read_bytes().decode("utf-8")
+    except OSError:
+        raise LoadError(f"{path.name}: cannot read file") from None
+    except UnicodeDecodeError:
+        raise LoadError(f"{path.name}: file is not UTF-8") from None
+
+
+def parse(text: str, where: str) -> object:
+    try:
+        return json.loads(text, object_pairs_hook=no_duplicate_keys)
+    except LoadError as error:
+        raise LoadError(f"{where}: {error}") from None
+    except (ValueError, RecursionError):
+        raise LoadError(f"{where}: not valid JSON") from None
+
+
+def read_lines(path: Path, required: tuple[str, ...]) -> list[dict[str, object]]:
+    lines = read_text(path).split("\n")
+    if lines[-1] == "":
+        lines.pop()
+    rows = []
+    for number, line in enumerate(lines, start=1):
+        where = f"{path.name}: line {number}"
+        row = parse(line, where)
+        if not isinstance(row, dict):
+            raise LoadError(f"{where}: not a JSON object")
+        for key in required:
+            if key not in row:
+                raise LoadError(f"{where}: missing key {key}")
+        rows.append(row)
+    return rows
+
+
+def check_date(value: object, where: str, name: str) -> date:
+    if not isinstance(value, str):
+        raise LoadError(f"{where}: {name} is not text")
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        raise LoadError(f"{where}: {name} is not a date") from None
+
+
+def load_postings(folder: Path) -> list[dict[str, object]]:
+    path = folder / "postings.jsonl"
+    rows = read_lines(path, RAW_FIELDS)
+    seen: set[str] = set()
+    for number, row in enumerate(rows, start=1):
+        where = f"{path.name}: line {number}"
+        for key in RAW_FIELDS:
+            if not isinstance(row[key], str):
+                raise LoadError(f"{where}: {key} is not text")
+        check_date(row["posted_date"], where, "posted_date")
+        ident = str(row["id"])
+        if ident in seen:
+            raise LoadError(f"{where}: duplicate id {short(ident)}")
+        seen.add(ident)
+    return rows
+
+
+def load_labels(folder: Path) -> dict[str, dict[str, object]]:
+    path = folder / "labels.jsonl"
+    found: dict[str, dict[str, object]] = {}
+    for number, row in enumerate(read_lines(path, ("id", *LABEL_FIELDS)), start=1):
+        ident = row["id"]
+        if not isinstance(ident, str):
+            raise LoadError(f"{path.name}: line {number}: id is not text")
+        if ident in found:
+            raise LoadError(f"{path.name}: line {number}: duplicate id {short(ident)}")
+        found[ident] = row
+    return found
+
+
+def load_as_of(folder: Path) -> date:
+    path = folder / "plan.json"
+    plan = parse(read_text(path), path.name)
+    if not isinstance(plan, dict) or "as_of" not in plan:
+        raise LoadError(f"{path.name}: missing key as_of")
+    return check_date(plan["as_of"], path.name, "as_of")

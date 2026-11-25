@@ -26,3 +26,14 @@ Template family A holds the phrasings used while the regex baseline and the prom
 Eval run: seed 1 and 500 postings. Dedup threshold tuning: seed 2 and 500 postings. The as-of date is stored in `plan.json`.
 
 Checks: `tests/test_generate.py` derives every count from `plan.json` and compares it with the planted counts, which `planted_counts` computes from the size and which the test also states as literals for 500 postings.
+
+## Pipeline output
+
+`postings-pipeline run --in DIR --out OUT_DIR` reads a generator folder and writes four files.
+
+- `bulk.ndjson`: an action line `{"index":{"_id":"<id>"}}` and a document line for each exported posting.
+- `postings.json`: the same postings as a top-level JSON array of schema records.
+- `report.json`: outcome counts and the postings that were left out with a reason.
+- `NOTICE.txt`.
+
+The values of remote_policy, seniority, salary, currency, skills and years_experience come from `labels.jsonl` in this step, not from extraction. Checks: `tests/test_pipeline.py` and `tests/test_cli.py` compare the report with counts derived from `plan.json`.
