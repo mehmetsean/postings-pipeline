@@ -3,6 +3,11 @@ from importlib.metadata import metadata
 NAMES = [
     "jsonschema",
     "httpx",
+    "httpcore",
+    "h11",
+    "anyio",
+    "certifi",
+    "idna",
     "rfc3986-validator",
     "pytest",
     "pytest-cov",

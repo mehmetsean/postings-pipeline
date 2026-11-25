@@ -21,7 +21,9 @@ All numbers come from synthetic data: seed 1, 500 postings from the seeded gener
 | Python | 3.12.13 |
 | Request | temperature 0, JSON format, think off, prompt version v1 |
 
-Recording took about 15 minutes for `llama3.2:3b` and about 45 minutes for `qwen3:8b` on this machine.
+The model digests, versions and machine line above were read by hand when the replies were recorded. Check the models with `ollama show MODEL` and `ollama --version`. No test covers them.
+
+The scoring script also prints how many postings failed for each model and family. The saved replies of both models have no failed posting in this run, so the low llama3.2:3b salary scores in family H are wrong values, not missing answers.
 
 ## Accuracy by field
 

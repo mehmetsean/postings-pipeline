@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from postings_pipeline import generate
-from postings_pipeline.provider import FakeProvider, Provider
+from postings_pipeline.provider import FakeProvider, Provider, ProviderError
 from postings_pipeline.record import main, record
 from postings_pipeline.replay import load_replies
 
@@ -82,3 +82,9 @@ def test_script_wires_the_ollama_provider() -> None:
     script = Path(__file__).resolve().parents[1] / "scripts" / "record_replies.py"
     text = script.read_text(encoding="utf-8")
     assert re.search(r"main\(None, OllamaProvider\)", text)
+
+
+def test_the_same_model_twice_is_refused(folder: Path, tmp_path: Path) -> None:
+    with pytest.raises(ProviderError, match="only once"):
+        record(folder, tmp_path, ["a", "a"], fakes)
+    assert not (tmp_path / "replies.jsonl").exists()

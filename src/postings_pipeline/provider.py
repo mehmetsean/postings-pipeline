@@ -4,7 +4,7 @@ from typing import Any, Protocol
 import httpx
 
 DEFAULT_URL = "http://localhost:11434"
-LOOPBACK = re.compile(r"http://(?:localhost|127\.0\.0\.1)(?::(\d{1,5}))?/?")
+LOOPBACK = re.compile(r"http://(?:localhost|127\.0\.0\.1)(?::([1-9]\d{0,4}))?/?")
 MAX_PORT = 65535
 ERROR_TEXT = 100
 

@@ -5,6 +5,11 @@ Runtime dependencies: jsonschema (pinned 4.26.0), httpx (pinned 0.28.1) and rfc3
 - jsonschema 4.26.0: MIT
 - httpx 0.28.1: BSD-3-Clause
 - rfc3986-validator 0.1.1: MIT (the metadata reads "MIT license")
+- httpcore 1.0.9: BSD-3-Clause (installed by httpx)
+- h11 0.16.0: MIT (installed by httpx)
+- anyio 4.16.0: MIT (installed by httpx)
+- certifi 2026.11.20: MPL-2.0 (installed by httpx)
+- idna 3.20: BSD-3-Clause (installed by httpx)
 - pytest: MIT
 - pytest-cov: MIT
 - hypothesis: MPL-2.0

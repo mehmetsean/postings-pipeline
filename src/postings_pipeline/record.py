@@ -18,6 +18,8 @@ def record(
     make_provider: Factory,
     say: Callable[[str], None] = print,
 ) -> list[SavedReply]:
+    if len(set(models)) != len(models):
+        raise ProviderError("each model can be given only once")
     texts = load_texts(folder)
     saved: list[SavedReply] = []
     for model in models:
