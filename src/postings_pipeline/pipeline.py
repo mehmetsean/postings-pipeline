@@ -58,7 +58,6 @@ def run(
     for clean in sorted(cleaned, key=lambda c: c.id):
         if decisions[clean.id].outcome != KEEP:
             continue
-        hashes[clean.id] = content_hash(clean.description)
         found, reason = fields_for(clean, labels, extract)
         if reason:
             failed.append((clean.id, reason))
@@ -69,4 +68,5 @@ def run(
             failed.append((clean.id, "; ".join(errors)))
         else:
             records.append(record)
+            hashes[clean.id] = content_hash(clean.description)
     return Result(records, build_report(decisions, failed), hashes)

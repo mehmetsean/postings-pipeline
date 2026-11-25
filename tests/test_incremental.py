@@ -1,5 +1,7 @@
 import hashlib
 import json
+import re
+import sqlite3
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -12,6 +14,8 @@ from postings_pipeline import cli, generate, pipeline
 from postings_pipeline.cache import Cache
 from postings_pipeline.export import write_export
 from postings_pipeline.extract import Extractor
+from postings_pipeline.load import LoadError
+from postings_pipeline.outcome import done
 from postings_pipeline.report import write_report
 from replies import GOOD
 
@@ -65,7 +69,7 @@ def test_regex_run_exports_and_lists_the_failures(
     assert shown["extractor"] == "regex"
     assert shown["model calls"] == "0"
     assert shown["cache hits"] == "0"
-    assert shown["new since last run"] == "435"
+    assert shown["new since last run"] == shown["exported"]
     assert int(shown["exported"]) + int(shown["failed"]) == 435
     assert int(shown["exported"]) > 0
     assert int(shown["failed"]) > 0
@@ -77,6 +81,22 @@ def test_regex_run_exports_and_lists_the_failures(
     rows = json.loads((tmp_path / "postings.json").read_text(encoding="utf-8"))
     assert len(rows) == int(shown["exported"])
     assert not (tmp_path / "cache.sqlite").exists()
+    state = json.loads((tmp_path / "state.json").read_text(encoding="utf-8"))
+    assert sorted(state["hashes"]) == sorted(r["id"] for r in rows)
+
+
+def test_a_failed_posting_is_not_counted_as_unchanged(
+    tmp_path: Path, data_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run(data_dir, tmp_path, "--extract", "regex") == 0
+    first = counters(capsys.readouterr().out)
+    assert run(data_dir, tmp_path, "--extract", "regex") == 0
+    second = counters(capsys.readouterr().out)
+    assert second["unchanged since last run"] == first["exported"]
+    assert second["new since last run"] == "0"
+    assert int(second["unchanged since last run"]) + int(first["failed"]) == 435
+    assert second["changed since last run"] == "0"
+    assert second["removed since last run"] == "0"
 
 
 def test_cold_then_warm_model_run_is_idempotent(
@@ -193,6 +213,14 @@ def test_a_corrupt_state_file_stops_the_run(
             "error: replies.jsonl: no saved replies for model nope\n",
         ),
         (["--state", "x.json"], "error: --replies, --cache and --state need"),
+        (
+            ["--extract", "regex", "--replies", str(REPLIES)],
+            "error: --replies and --cache need a model name\n",
+        ),
+        (
+            ["--extract", "regex", "--cache", "c.sqlite"],
+            "error: --replies and --cache need a model name\n",
+        ),
     ],
 )
 def test_bad_options_are_clean_errors(
@@ -281,3 +309,184 @@ def test_calls_equal_the_new_clean_texts(
     new = {str(r["description"]) for r in second.records}
     assert again.model_calls == len(new - old) == len(picks)
     assert len(second.records) == len(first.records)
+
+
+def drop_posting(data_dir: Path, folder: Path, ident: str) -> None:
+    folder.mkdir()
+    for name in ["labels.jsonl", "plan.json"]:
+        (folder / name).write_bytes((data_dir / name).read_bytes())
+    lines = (data_dir / "postings.jsonl").read_text(encoding="utf-8").splitlines()
+    rows = [json.loads(line) for line in lines]
+    text = "".join(json.dumps(r) + "\n" for r in rows if r["id"] != ident)
+    (folder / "postings.jsonl").write_text(text, encoding="utf-8")
+
+
+def test_a_removed_posting_is_counted_once(
+    tmp_path: Path, data_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    plan = json.loads((data_dir / "plan.json").read_text(encoding="utf-8"))
+    copied = {e["original"] for e in plan["postings"] if e["original"]}
+    ids = [
+        e["id"]
+        for e in plan["postings"]
+        if e["case"] == "background" and e["id"] not in copied
+    ]
+    smaller = tmp_path / "smaller"
+    drop_posting(data_dir, smaller, ids[0])
+    out = tmp_path / "out"
+    assert model_run(data_dir, out) == 0
+    capsys.readouterr()
+    assert model_run(smaller, out) == 0
+    shown = counters(capsys.readouterr().out)
+    assert shown["removed since last run"] == "1"
+    assert shown["new since last run"] == "0"
+    assert shown["changed since last run"] == "0"
+    assert shown["unchanged since last run"] == "434"
+    assert shown["model calls"] == "0"
+    state = json.loads((out / "state.json").read_text(encoding="utf-8"))
+    assert ids[0] not in state["hashes"]
+    assert len(state["hashes"]) == 434
+
+
+def test_a_corrupt_cache_file_is_a_clean_error(
+    tmp_path: Path, data_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "out"
+    cache = tmp_path / "bad.sqlite"
+    cache.write_bytes(b"this is not a database " * 50)
+    assert model_run(data_dir, out, "--cache", str(cache)) == 1
+    assert capsys.readouterr().err == "error: bad.sqlite: not a usable cache file\n"
+    assert not (out / "report.json").exists()
+    assert not (out / "state.json").exists()
+
+
+def test_a_cache_that_is_a_folder_is_a_clean_error(
+    tmp_path: Path, data_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "out"
+    folder = tmp_path / "folder"
+    folder.mkdir()
+    assert model_run(data_dir, out, "--cache", str(folder)) == 1
+    assert capsys.readouterr().err == "error: --cache must be a file path\n"
+    assert not (out / "report.json").exists()
+
+
+def test_a_cache_with_a_bad_table_is_a_clean_error(
+    tmp_path: Path, data_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cache = tmp_path / "odd.sqlite"
+    db = sqlite3.connect(str(cache))
+    db.execute("CREATE TABLE outcomes (other TEXT)")
+    db.commit()
+    db.close()
+    assert model_run(data_dir, tmp_path / "out", "--cache", str(cache)) == 1
+    assert capsys.readouterr().err == "error: odd.sqlite: not a usable cache file\n"
+
+
+def test_a_cache_object_on_a_folder_path_is_a_clean_error(tmp_path: Path) -> None:
+    folder = tmp_path / "folder"
+    folder.mkdir()
+    with pytest.raises(LoadError, match=re.escape("folder: not a usable cache file")):
+        Cache(folder).put("k", done(GOOD))
+    with pytest.raises(LoadError, match=re.escape("folder: not a usable cache file")):
+        Cache(folder).get("k")
+
+
+def test_a_failed_run_leaves_no_cache_file(tmp_path: Path, data_dir: Path) -> None:
+    rows = [
+        json.loads(line)
+        for line in (data_dir / "postings.jsonl").read_text("utf-8").splitlines()
+    ]
+    for number, row in enumerate(rows):
+        row["description"] = f"Brand new text {number} with no saved reply."
+    changed = tmp_path / "changed"
+    changed.mkdir()
+    for name in ["labels.jsonl", "plan.json"]:
+        (changed / name).write_bytes((data_dir / name).read_bytes())
+    text = "".join(json.dumps(r) + "\n" for r in rows)
+    (changed / "postings.jsonl").write_text(text, encoding="utf-8")
+    out = tmp_path / "out"
+    assert model_run(changed, out) == 1
+    assert not (out / "cache.sqlite").exists()
+    assert not out.exists()
+
+
+def test_a_state_that_is_a_folder_leaves_no_half_run(
+    tmp_path: Path, data_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "out"
+    folder = tmp_path / "state-folder"
+    folder.mkdir()
+    assert model_run(data_dir, out, "--state", str(folder)) == 1
+    assert capsys.readouterr().err == "error: --state must be a file path\n"
+    assert not out.exists()
+
+
+def test_a_write_error_is_a_clean_error(
+    tmp_path: Path, data_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "bulk.ndjson").mkdir()
+    assert run(data_dir, out, "--extract", "regex") == 1
+    err = capsys.readouterr().err
+    assert err.startswith("error: cannot write the output: ")
+    assert err.count("\n") == 1
+
+
+def test_a_state_path_that_cannot_be_made_is_a_clean_error(
+    tmp_path: Path, data_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    blocker = tmp_path / "blocker"
+    blocker.write_text("x", encoding="utf-8")
+    state = blocker / "state.json"
+    assert (
+        run(data_dir, tmp_path / "out", "--extract", "regex", "--state", str(state))
+        == 1
+    )
+    assert capsys.readouterr().err == "error: --state must be a file path\n"
+
+
+def test_state_and_cache_must_be_different_files(
+    tmp_path: Path, data_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    both = str(tmp_path / "same.json")
+    assert model_run(data_dir, tmp_path / "out", "--state", both, "--cache", both) == 1
+    err = capsys.readouterr().err
+    assert err == "error: --state and --cache must be different files\n"
+    link = tmp_path / "link.json"
+    link.symlink_to(tmp_path / "same.json")
+    assert (
+        model_run(data_dir, tmp_path / "out", "--state", both, "--cache", str(link))
+        == 1
+    )
+    assert capsys.readouterr().err == err
+
+
+@pytest.mark.parametrize("flag", ["--state", "--cache"])
+def test_state_and_cache_must_be_outside_the_input(
+    tmp_path: Path, data_dir: Path, capsys: pytest.CaptureFixture[str], flag: str
+) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    inside = source / "deep" / "x.bin"
+    assert model_run(source, tmp_path / "out", flag, str(inside)) == 1
+    assert capsys.readouterr().err == f"error: {flag} must be outside --in\n"
+    assert not inside.exists()
+    assert not inside.parent.exists()
+
+
+@pytest.mark.parametrize("flag", ["--state", "--cache"])
+@pytest.mark.parametrize("name", NAMES[1:] + ["NOTICE.txt"])
+def test_state_and_cache_must_not_overwrite_an_export_file(
+    tmp_path: Path,
+    data_dir: Path,
+    capsys: pytest.CaptureFixture[str],
+    flag: str,
+    name: str,
+) -> None:
+    out = tmp_path / "out"
+    assert model_run(data_dir, out, flag, str(out / name)) == 1
+    want = f"error: {flag} must not be an export or report file of --out\n"
+    assert capsys.readouterr().err == want
+    assert not out.exists()

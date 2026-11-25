@@ -1,6 +1,10 @@
 import importlib.util
+import os
 import re
+import shutil
 import sys
+import tempfile
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +19,19 @@ assert spec is not None and spec.loader is not None
 bench = importlib.util.module_from_spec(spec)
 sys.modules["bench_run"] = bench
 spec.loader.exec_module(bench)
+
+
+@pytest.fixture
+def scratch() -> Iterator[Path]:
+    base = os.environ.get("BENCH_SCRATCH") or os.environ.get("TZ_SCRATCH")
+    if not base:
+        pytest.skip(
+            "set BENCH_SCRATCH or TZ_SCRATCH to a folder outside the temp folder"
+        )
+    Path(base).mkdir(parents=True, exist_ok=True)
+    folder = Path(tempfile.mkdtemp(prefix="bench-test-", dir=base))
+    yield folder
+    shutil.rmtree(folder, ignore_errors=True)
 
 
 def test_peak_memory_is_converted_per_platform() -> None:
@@ -48,6 +65,30 @@ def test_real_repo_and_temp_folders_are_refused(tmp_path: Path) -> None:
             match=re.escape("--scratch must be outside the repo and the temp folder"),
         ):
             bench.check_scratch(bad)
+
+
+def test_every_system_temp_folder_is_refused() -> None:
+    for bad in ("/var/tmp/x", "/private/var/tmp/x", "/var/folders/x"):
+        with pytest.raises(
+            bench.BenchError,
+            match=re.escape("--scratch must be outside the repo and the temp folder"),
+        ):
+            bench.check_scratch(Path(bad))
+
+
+def test_child_mode_refuses_a_folder_or_cache_in_the_temp_folder(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    assert bench.main(["--job", "regex", "--folder", str(tmp_path)]) == 1
+    want = "error: --folder must be outside the repo and the temp folder\n"
+    assert capsys.readouterr().err == want
+    options = ["--job", "model", "--folder", str(bench.ROOT.parent)]
+    options += ["--model", "m", "--cache", str(tmp_path / "c.db")]
+    assert bench.main(options) == 1
+    want = "error: --cache must be outside the repo and the temp folder\n"
+    assert capsys.readouterr().err == want
+    assert bench.main(["--job", "regex"]) == 1
+    assert capsys.readouterr().err == "error: --folder DIR is needed\n"
 
 
 def test_baseline_and_pipeline_loops_group_by_hand() -> None:
@@ -109,8 +150,8 @@ def test_a_different_exact_set_stops_before_any_timing() -> None:
         bench.check_exact(one, two, "x")
 
 
-def test_a_small_run_prints_every_row(tmp_path: Path) -> None:
-    text = bench.run_all(tmp_path, 1200, 400, 10)
+def test_a_small_run_prints_every_row(scratch: Path) -> None:
+    text = bench.run_all(scratch, 1200, 400, 10)
     lines = text.splitlines()
     assert lines[0].startswith("Machine: ")
     assert "Exact duplicate check: passed." in text

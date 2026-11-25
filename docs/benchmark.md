@@ -76,7 +76,7 @@ Columns: exact match, precision, recall. Skills have no exact match, so that cel
 
 ## Dedup, normalize and throughput benchmark
 
-Status: measured. The script is `benchmarks/run.py`. Every number below was printed by it, in three runs one after the other on one machine. Seconds differ between runs; the table shows all three.
+Status: measured. The script is `benchmarks/run.py`. Every number below was printed by it, in three runs one after the other on one machine. Seconds differ between runs; the tables show all three. The raw output of the three runs is in `docs/benchmark-runs.txt` and the tables below are copied from it.
 
 Machine: Darwin 27.2.1, Apple M4, 16 GB RAM, Python 3.12.13
 
@@ -101,14 +101,14 @@ Machine: Darwin 27.2.1, Apple M4, 16 GB RAM, Python 3.12.13
 
 | Method | Postings | Seconds, run 1 | Seconds, run 2 | Seconds, run 3 | Postings per second, run 3 | Peak MB, run 3 |
 | --- | --- | --- | --- | --- | --- | --- |
-| dedup, blocking plus Jaccard (sample) | 5000 | 0.061 | 0.061 | 0.071 | 70,345 | 67 |
-| dedup, all pairs (sample) | 5000 | 59.023 | 61.908 | 56.507 | 88 | 136 |
-| dedup, blocking plus Jaccard | 100000 | 1.772 | 2.028 | 1.698 | 58,902 | 510 |
-| normalize and exact dedup, baseline loop | 100000 | 0.366 | 0.376 | 0.354 | 282,675 | 510 |
-| normalize and exact dedup, pipeline | 100000 | 0.620 | 0.676 | 0.589 | 169,879 | 510 |
-| extraction, regex baseline | 100000 | 0.545 | 0.608 | 0.523 | 191,356 | 510 |
+| dedup, blocking plus Jaccard (sample) | 5000 | 0.053 | 0.054 | 0.055 | 91,311 | 67 |
+| dedup, all pairs (sample) | 5000 | 53.398 | 56.270 | 54.546 | 92 | 136 |
+| dedup, blocking plus Jaccard | 100000 | 1.648 | 1.682 | 1.681 | 59,497 | 510 |
+| normalize and exact dedup, baseline loop | 100000 | 0.342 | 0.348 | 0.342 | 292,676 | 510 |
+| normalize and exact dedup, pipeline | 100000 | 0.583 | 0.583 | 0.586 | 170,579 | 510 |
+| extraction, regex baseline | 100000 | 0.526 | 0.519 | 0.523 | 191,070 | 510 |
 
-All pairs on 5,000 postings takes about 800 to 1000 times longer than blocking on the same sample (run 1: 59.023 seconds against 0.061, run 3: 56.507 against 0.071). All pairs is not run at 100,000 postings.
+All pairs on 5,000 postings takes 1008, 1042 and 992 times longer than blocking on the same sample in runs 1, 2 and 3 (the printed seconds divided: 53.398 by 0.053, 56.270 by 0.054, 54.546 by 0.055). All pairs is not run at 100,000 postings.
 
 ### Model replay
 
@@ -116,17 +116,18 @@ The model rows replay the saved replies in `data/replies.jsonl` on the first 200
 
 | Method | Postings | Seconds, run 1 | Seconds, run 2 | Seconds, run 3 | Postings per minute, run 3 | Peak MB, run 3 |
 | --- | --- | --- | --- | --- | --- | --- |
-| qwen3:8b, cache cold | 200 | 0.073 | 0.487 | 0.165 | 72,728 | 39 |
-| qwen3:8b, cache warm | 200 | 0.009 | 0.009 | 0.008 | 1,476,847 | 38 |
-| llama3.2:3b, cache cold | 200 | 15.740 | 0.122 | 0.056 | 213,297 | 39 |
-| llama3.2:3b, cache warm | 200 | 0.008 | 0.008 | 0.008 | 1,465,977 | 38 |
+| qwen3:8b, cache cold | 200 | 0.259 | 0.114 | 0.097 | 123,949 | 39 |
+| qwen3:8b, cache warm | 200 | 0.008 | 0.008 | 0.008 | 1,488,249 | 38 |
+| llama3.2:3b, cache cold | 200 | 0.182 | 0.105 | 0.088 | 136,228 | 39 |
+| llama3.2:3b, cache warm | 200 | 0.008 | 0.008 | 0.008 | 1,485,685 | 39 |
 
 - Cold runs: qwen3:8b made 196 model calls and had 4 cache hits (postings with the same text); llama3.2:3b made 197 calls and had 4 hits. None failed.
 - Warm runs: 0 model calls and 200 cache hits for both models.
-- The cold seconds are the least stable numbers. The cache commits to disk after every posting, and the scratch folder sits on an external disk. Run 1 shows the largest spread: 15.740 seconds for llama3.2:3b against 0.056 and 0.122 in the other runs. The cause was not measured.
+- The cold seconds are the least stable numbers. The cache commits to disk after every posting, and the scratch folder sits on an external disk. Run 1 is the slowest cold run for both models (0.259 and 0.182 seconds against 0.097 and 0.088 in run 3). The cause was not measured.
 
 ### Limits
 
 - One Mac, three runs, one data seed per set. No confidence interval is given.
+- The benchmark has no incremental timing row. The claims about incremental runs (a warm rerun makes no model call and writes the same bytes, a changed text asks for one call) rest on `tests/test_incremental.py`, not on a timing.
 - Synthetic postings from templates. Real text may have larger blocks and different timing.
 - The Ollama version and model tags in the table above belong to the extraction accuracy run, not to this benchmark.

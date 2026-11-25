@@ -1,13 +1,4 @@
-"""Benchmark: dedup, normalize, regex extraction and model replay rates.
-
-Usage: python benchmarks/run.py --scratch DIR
-DIR must be outside the repo and outside the temp folder. The script writes
-its data sets (100,000 postings in repeat mode, a 5,000 posting sample and the
-seed 1 eval run) under DIR/postings-pipeline-bench and starts every method in
-its own process. Exact duplicate sets are checked before any timing is printed.
-Model rows replay the saved replies in data/replies.jsonl: they time the
-pipeline and the cache, not a live model.
-"""
+"""Benchmark: dedup, normalize, regex and model replay rates."""
 
 import argparse
 import hashlib
@@ -60,10 +51,14 @@ def refused(path: Path, repo: Path, temps: list[Path]) -> bool:
     return False
 
 
-def check_scratch(path: Path) -> Path:
-    temps = [Path(tempfile.gettempdir()), Path("/tmp"), Path("/private/tmp")]
+TEMPS = ["/tmp", "/private/tmp", "/var/tmp", "/private/var/tmp"]
+TEMPS += ["/var/folders", "/private/var/folders"]
+
+
+def check_scratch(path: Path, label: str = "--scratch") -> Path:
+    temps = [Path(tempfile.gettempdir())] + [Path(t) for t in TEMPS]
     if refused(path, ROOT, temps):
-        raise BenchError("--scratch must be outside the repo and the temp folder")
+        raise BenchError(f"{label} must be outside the repo and the temp folder")
     return path
 
 
@@ -184,7 +179,12 @@ def model_job(folder: Path, model: str, cache: Path, sample: int) -> dict[str, A
 
 
 def child(args: argparse.Namespace) -> int:
-    job, folder = args.job, args.folder
+    job = args.job
+    if args.folder is None:
+        raise BenchError("--folder DIR is needed")
+    folder = check_scratch(args.folder, "--folder")
+    if args.cache is not None:
+        check_scratch(args.cache, "--cache")
     if job.startswith("dedup-"):
         result = dedup_job(folder, job.removeprefix("dedup-"))
     elif job.startswith("normalize-"):

@@ -6,12 +6,13 @@ from pathlib import Path
 
 from postings_pipeline import pipeline
 from postings_pipeline.cache import Cache
-from postings_pipeline.export import write_export
+from postings_pipeline.export import BULK_NAME, STATIC_NAME, write_export
 from postings_pipeline.extract import Extractor, regex_outcome
 from postings_pipeline.load import LoadError, load_as_of, load_labels, load_postings
+from postings_pipeline.notice import NOTICE_NAME
 from postings_pipeline.provider import ProviderError
 from postings_pipeline.replay import ReplayProvider, load_replies, models_in
-from postings_pipeline.report import write_report
+from postings_pipeline.report import REPORT_NAME, write_report
 from postings_pipeline.state import STATE_NAME, compare, load_state, save_state
 
 REGEX = "regex"
@@ -28,9 +29,25 @@ def build_extractor(
     saved = load_replies(replies)
     if name not in models_in(saved):
         raise LoadError(f"{replies.name}: no saved replies for model {name}")
-    cache_path.parent.mkdir(parents=True, exist_ok=True)
     extractor = Extractor(ReplayProvider(name, saved), name, Cache(cache_path))
     return extractor.extract, extractor
+
+
+def path_error(source: Path, out: Path, state: Path, cache: Path | None) -> str:
+    taken = [BULK_NAME, STATIC_NAME, REPORT_NAME, NOTICE_NAME]
+    exports = {(out / name).resolve() for name in taken}
+    pairs = [("--state", state)] + ([("--cache", cache)] if cache else [])
+    for label, path in pairs:
+        found = path.resolve()
+        if found.is_dir() or (found.parent.exists() and not found.parent.is_dir()):
+            return f"{label} must be a file path"
+        if source.resolve() in found.parents:
+            return f"{label} must be outside --in"
+        if found in exports:
+            return f"{label} must not be an export or report file of --out"
+    if cache is not None and cache.resolve() == state.resolve():
+        return "--state and --cache must be different files"
+    return ""
 
 
 def run_command(args: argparse.Namespace) -> int:
@@ -41,8 +58,17 @@ def run_command(args: argparse.Namespace) -> int:
     if name is None and (args.replies or args.cache or args.state):
         print("error: --replies, --cache and --state need --extract", file=sys.stderr)
         return 1
+    if name == REGEX and (args.replies or args.cache):
+        print("error: --replies and --cache need a model name", file=sys.stderr)
+        return 1
     started = time.perf_counter()
     state_path = args.state or out / STATE_NAME
+    if name is not None:
+        cache_arg = None if name == REGEX else args.cache or out / CACHE_NAME
+        wrong = path_error(source, out, state_path, cache_arg)
+        if wrong:
+            print(f"error: {wrong}", file=sys.stderr)
+            return 1
     extractor = None
     try:
         postings = load_postings(source)
@@ -61,15 +87,23 @@ def run_command(args: argparse.Namespace) -> int:
     finally:
         if extractor is not None and extractor.cache is not None:
             extractor.cache.close()
-    write_export(out, result.records)
-    write_report(out, result.report)
+    try:
+        write_export(out, result.records)
+        write_report(out, result.report)
+        if name is not None:
+            save_state(state_path, result.hashes)
+    except OSError as error:
+        print(
+            f"error: cannot write the output: {error.strerror or error}",
+            file=sys.stderr,
+        )
+        return 1
     failed = result.report["failed"]
     assert isinstance(failed, list)
     print(f"postings read: {len(postings)}")
     print(f"exported: {len(result.records)}")
     print(f"failed: {len(failed)}")
     if name is not None:
-        save_state(state_path, result.hashes)
         print_counters(name, extractor, compare(old, result.hashes), started)
     return 0
 
