@@ -1,0 +1,36 @@
+[
+  {
+    "id": "0a1b2c3d-0000-4000-8000-000000000001",
+    "text": "Supply Planner",
+    "categories": {
+      "location": "Chicago, IL",
+      "commitment": "Full-time",
+      "team": "Operations",
+      "department": "Supply",
+      "allLocations": ["Chicago, IL"]
+    },
+    "country": "US",
+    "descriptionPlain": "Synthetic fixture text. Work mode: onsite. Level: Junior. Requires 1+ years of experience. Skills: sql, excel. Salary: $70,000 to $85,000 per year.",
+    "hostedUrl": "https://example.com/lever/0a1b2c3d-0000-4000-8000-000000000001",
+    "applyUrl": "https://example.com/lever/0a1b2c3d-0000-4000-8000-000000000001/apply",
+    "workplaceType": "on-site",
+    "createdAt": 1781000000000
+  },
+  {
+    "id": "0A1B2C3D-0000-4000-8000-000000000002",
+    "text": "Treasury Analyst",
+    "categories": {
+      "location": "Boston, MA",
+      "commitment": "Full-time",
+      "team": "Finance",
+      "department": "Treasury",
+      "allLocations": ["Boston, MA"]
+    },
+    "country": "US",
+    "descriptionPlain": "Synthetic fixture text. Work mode: remote. Level: Lead. Skills: python, sql.",
+    "hostedUrl": "https://example.com/lever/0a1b2c3d-0000-4000-8000-000000000002",
+    "applyUrl": "https://example.com/lever/0a1b2c3d-0000-4000-8000-000000000002/apply",
+    "workplaceType": "remote",
+    "createdAt": 1781100000000
+  }
+]
