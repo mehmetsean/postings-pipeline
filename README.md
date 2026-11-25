@@ -21,6 +21,8 @@ postings-pipeline is planned to turn raw job posting text into clean, deduplicat
 
 All data is synthetic. See [DATA.md](DATA.md).
 
+`scripts/reproduce_readme.py` does not exist yet. No number in this README needs it at this step.
+
 Learning and portfolio software, provided as is. It is not a hiring, legal or employment advice tool, and it gives no guarantee about the accuracy of any extracted field or duplicate decision.
 
 ## License
