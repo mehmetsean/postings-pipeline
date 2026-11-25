@@ -36,15 +36,18 @@ def load_schema() -> dict[str, Any]:
 _VALIDATOR = Draft202012Validator(load_schema(), format_checker=FormatChecker())
 
 
+def salary_errors(low: object, high: object) -> list[str]:
+    if (low is None) != (high is None):
+        return ["salary: salary_min and salary_max must both be null or both set"]
+    if isinstance(low, int) and isinstance(high, int) and low > high:
+        return ["salary: salary_min must not be above salary_max"]
+    return []
+
+
 def validate_record(record: dict[str, Any]) -> list[str]:
     errors = []
     for error in _VALIDATOR.iter_errors(record):
         path = "/".join(str(p) for p in error.absolute_path) or "(record)"
         errors.append(f"{path}: {error.message}")
-    low = record.get("salary_min")
-    high = record.get("salary_max")
-    if (low is None) != (high is None):
-        errors.append("salary: salary_min and salary_max must both be null or both set")
-    elif isinstance(low, int) and isinstance(high, int) and low > high:
-        errors.append("salary: salary_min must not be above salary_max")
+    errors += salary_errors(record.get("salary_min"), record.get("salary_max"))
     return sorted(errors)
