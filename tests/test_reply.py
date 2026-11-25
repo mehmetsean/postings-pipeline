@@ -184,9 +184,13 @@ def test_long_reply_is_refused() -> None:
 
 
 def test_whole_floats_become_integers() -> None:
-    reply = json.dumps(with_change(salary_min=90000.0, years_experience=5.0))
+    reply = json.dumps(
+        with_change(salary_min=90000.0, salary_max=120000.0, years_experience=5.0)
+    )
     fields = read_reply(reply)
     assert fields["salary_min"] == 90000
+    assert fields["salary_max"] == 120000
+    assert isinstance(fields["salary_max"], int)
     assert isinstance(fields["salary_min"], int)
     assert isinstance(fields["years_experience"], int)
     assert fields["years_experience"] == 5
