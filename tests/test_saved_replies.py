@@ -110,6 +110,7 @@ def printed_table(text: str) -> dict[tuple[str, str, str], list[str]]:
         lines = block.split("\n")
         match = re.fullmatch(r"(.+), family ([AH]): \d+ postings, \d+ failed", lines[0])
         assert match is not None
+        assert lines[0].endswith(" 0 failed")
         for line in lines[2:]:
             cells = line.split()
             found[(match.group(1), match.group(2), cells[0])] = cells[1:]
