@@ -11,7 +11,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from postings_pipeline import pipeline
-from postings_pipeline.adapters import AdapterError, make_id, read_source
+from postings_pipeline.adapters import READERS, AdapterError, make_id, read_source
 from postings_pipeline.extract import regex_outcome
 from postings_pipeline.notice import NOTICE_TEXT
 from postings_pipeline.schema import RAW_FIELDS
@@ -349,3 +349,59 @@ def test_date_without_a_zone_is_taken_as_written() -> None:
     data["jobs"][1]["updated_at"] = "2026-06-11"
     rows = read_source("greenhouse", json.dumps(data), COMPANIES[0])
     assert [r["posted_date"] for r in rows] == ["2026-06-10", "2026-06-11"]
+
+
+EDGE_DAYS = ["0001-01-01T00:00:00+05:00", "9999-12-31T23:59:59-05:00"]
+
+
+@pytest.mark.parametrize("stamp", EDGE_DAYS)
+@pytest.mark.parametrize(
+    ("name", "path", "field"),
+    [
+        ("greenhouse", ("jobs", 0, "updated_at"), "updated_at"),
+        ("ashby", ("jobs", 0, "publishedAt"), "publishedAt"),
+    ],
+)
+def test_dates_past_the_calendar_edge_are_clean_errors(
+    stamp: str, name: str, path: tuple[str | int, ...], field: str
+) -> None:
+    data = json.loads(text_of(name))
+    node = data
+    for step in path[:-1]:
+        node = node[step]
+    node[path[-1]] = stamp
+    fails(name, data, f"{name} job 1: {field} is not a date")
+
+
+def test_lever_millis_past_the_calendar_edge_are_clean_errors() -> None:
+    for millis in (-(10**15), 10**15):
+        data = json.loads(text_of("lever"))
+        data[0]["createdAt"] = millis
+        fails("lever", data, "lever job 1: createdAt is not a date")
+
+
+@pytest.mark.parametrize("name", ["greenhouse", "lever"])
+def test_a_huge_whole_number_id_is_a_clean_error(name: str) -> None:
+    data = json.loads(text_of(name))
+    job = data["jobs"][0] if name == "greenhouse" else data[0]
+    for huge in (10**4400, -(10**4400), 10**18):
+        job["id"] = huge
+        message = f"{name} job 1: id is too large"
+        with pytest.raises(AdapterError, match=re.escape(message) + "$"):
+            READERS[name](data, COMPANIES[0])
+
+
+def test_a_huge_id_in_text_is_a_clean_json_error() -> None:
+    text = text_of("greenhouse").replace('"id": 4001001', '"id": 1' + "0" * 4400, 1)
+    assert "0" * 4400 in text
+    with pytest.raises(
+        AdapterError, match=re.escape("greenhouse: not valid JSON") + "$"
+    ):
+        read_source("greenhouse", text, COMPANIES[0])
+
+
+def test_a_whole_number_id_just_under_the_cap_is_kept() -> None:
+    data = json.loads(text_of("greenhouse"))
+    data["jobs"][0]["id"] = 10**18 - 1
+    rows = read_source("greenhouse", json.dumps(data), COMPANIES[0])
+    assert rows[0]["id"] == "greenhouse-" + "9" * 18

@@ -9,6 +9,7 @@ from postings_pipeline.load import LoadError, parse
 from postings_pipeline.schema import RAW_FIELDS
 
 MAX_ID = 64
+MAX_INT_ID = 10**18
 MIN_ID = 8
 HASH_LENGTH = 8
 NOT_ID_CHARS = re.compile(r"[^a-z0-9]+")
@@ -69,16 +70,18 @@ def id_at(row: dict[str, object], where: str) -> str:
     value = dig(row, ("id",), where)
     if isinstance(value, bool) or not isinstance(value, str | int):
         raise AdapterError(f"{where}: id is not text or a whole number")
+    if isinstance(value, int) and abs(value) >= MAX_INT_ID:
+        raise AdapterError(f"{where}: id is too large")
     return str(value)
 
 
 def day_of_text(value: str, where: str, name: str) -> str:
     try:
         stamp = datetime.fromisoformat(value)
-    except ValueError:
+        if stamp.tzinfo is not None:
+            stamp = stamp.astimezone(UTC)
+    except (OverflowError, ValueError):
         raise AdapterError(f"{where}: {name} is not a date") from None
-    if stamp.tzinfo is not None:
-        stamp = stamp.astimezone(UTC)
     return stamp.date().isoformat()
 
 
