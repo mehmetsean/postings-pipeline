@@ -1,5 +1,7 @@
+import http.client
 import json
 import re
+import subprocess
 import urllib.error
 import urllib.request
 from email.message import Message
@@ -405,6 +407,18 @@ def test_urllib_fetcher_accepts_a_body_of_exactly_the_cap() -> None:
     assert len(got.body) == config.MAX_BODY_BYTES
 
 
+def test_urllib_fetcher_closes_the_http_error() -> None:
+    closed: list[bool] = []
+
+    class Closing(urllib.error.HTTPError):
+        def close(self) -> None:
+            closed.append(True)
+
+    error = Closing("https://api.lever.co/x", 500, "no", Message(), None)
+    fetch.urllib_fetcher("https://api.lever.co/x", {}, Opener(error))
+    assert closed == [True]
+
+
 def test_urllib_fetcher_turns_http_errors_into_responses() -> None:
     headers = Message()
     headers["Retry-After"] = "4"
@@ -414,7 +428,14 @@ def test_urllib_fetcher_turns_http_errors_into_responses() -> None:
 
 
 def test_urllib_fetcher_turns_network_errors_into_clean_errors() -> None:
-    for problem in (urllib.error.URLError("x"), TimeoutError("x"), OSError("x")):
+    problems = (
+        urllib.error.URLError("x"),
+        TimeoutError("x"),
+        OSError("x"),
+        http.client.IncompleteRead(b"x"),
+        http.client.BadStatusLine("x"),
+    )
+    for problem in problems:
         with pytest.raises(FetchError, match=re.escape("request failed") + "$"):
             fetch.urllib_fetcher("https://api.lever.co/x", {}, Opener(problem))
 
@@ -559,3 +580,83 @@ def test_requests_are_never_closer_than_the_gap(
         if hold is not None:
             throttle.hold(hold)
     assert all(g >= config.MIN_REQUEST_GAP - 1e-9 for g in gap(times))
+
+
+def test_blank_company_is_refused_before_any_request() -> None:
+    for company in ("", " ", "\t\n  "):
+        clock = Clock()
+        fake = Fake(clock, [])
+        with pytest.raises(FetchError, match=re.escape("company is empty") + "$"):
+            fetch.fetch_postings(
+                "greenhouse", "example-board", company, fake, clock.throttle()
+            )
+        assert fake.urls == []
+
+
+def make_git_folder(path: Path) -> Path:
+    path.mkdir()
+    subprocess.run(["git", "init", "-q", str(path)], check=True)
+    return path.resolve()
+
+
+def test_git_root_is_the_top_folder_of_the_current_repo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = make_git_folder(tmp_path / "other")
+    (root / "sub").mkdir()
+    monkeypatch.chdir(root / "sub")
+    found = fetch.git_root()
+    assert found is not None
+    assert found.resolve() == root
+
+
+def test_git_root_is_none_when_git_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+    assert fetch.git_root() is None
+
+    def broken(*args: object, **kwargs: object) -> None:
+        raise FileNotFoundError("git")
+
+    monkeypatch.setattr(fetch.subprocess, "run", broken)
+    assert fetch.git_root() is None
+
+
+def test_out_inside_the_git_root_of_the_cwd_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = make_git_folder(tmp_path / "other")
+    monkeypatch.chdir(root)
+    message = "--out must be outside the repo"
+    with pytest.raises(FetchError, match=re.escape(message) + "$"):
+        fetch.check_out(root / "data")
+    with pytest.raises(FetchError, match=re.escape(message) + "$"):
+        fetch.check_out(root)
+    assert fetch.check_out(tmp_path / "elsewhere") == (tmp_path / "elsewhere").resolve()
+
+
+def test_without_git_the_built_in_repo_root_is_used(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(fetch, "git_root", lambda: None)
+    assert fetch.repo_roots() == [REPO.resolve()]
+    with pytest.raises(FetchError, match=re.escape("--out must be outside the repo")):
+        fetch.check_out(REPO / "docs")
+    assert fetch.check_out(tmp_path) == tmp_path.resolve()
+
+
+def test_repo_that_is_itself_a_symlink_is_followed(tmp_path: Path) -> None:
+    real = tmp_path / "real"
+    real.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(real)
+    message = "--out must be outside the repo"
+    with pytest.raises(FetchError, match=re.escape(message) + "$"):
+        fetch.check_out(real / "data", link)
+    with pytest.raises(FetchError, match=re.escape(message) + "$"):
+        fetch.check_out(link / "data", link)
+    with pytest.raises(FetchError, match=re.escape(message) + "$"):
+        fetch.check_out(link, real)
+    assert fetch.check_out(tmp_path / "other", link) == (tmp_path / "other").resolve()

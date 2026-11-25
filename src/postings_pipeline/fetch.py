@@ -1,5 +1,7 @@
+import http.client
 import json
 import re
+import subprocess
 import time
 import urllib.error
 import urllib.request
@@ -94,8 +96,9 @@ def urllib_fetcher(
             found = {k.lower(): v for k, v in reply.headers.items()}
     except urllib.error.HTTPError as error:
         found = {k.lower(): v for k, v in error.headers.items()}
+        error.close()
         return Response(error.code, found, b"")
-    except (urllib.error.URLError, OSError):
+    except (urllib.error.URLError, OSError, http.client.HTTPException):
         raise FetchError("request failed") from None
     if len(body) > config.MAX_BODY_BYTES:
         raise FetchError(f"reply is larger than {config.MAX_BODY_BYTES} bytes")
@@ -157,6 +160,8 @@ def fetch_postings(
         raise FetchError(f"{source} is fixture-only, live fetch refused")
     if not BOARD.fullmatch(board):
         raise FetchError("board token is not valid")
+    if not company.strip():
+        raise FetchError("company is empty")
     data: object
     if source == "lever":
         data = lever_pages(board, fetcher, throttle)
@@ -170,14 +175,39 @@ def inside(path: Path, repo: Path) -> bool:
     return path == repo or repo in path.parents
 
 
-def check_out(out: Path, repo: Path = REPO_ROOT) -> Path:
-    root = repo.resolve()
+def git_root() -> Path | None:
+    try:
+        done = subprocess.run(
+            ["git", "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    line = done.stdout.strip()
+    if done.returncode != 0 or not line:
+        return None
+    return Path(line)
+
+
+def repo_roots() -> list[Path]:
+    roots = [REPO_ROOT]
+    found = git_root()
+    if found is not None:
+        roots.append(found)
+    return [root.resolve() for root in roots]
+
+
+def check_out(out: Path, repo: Path | None = None) -> Path:
+    roots = [repo.resolve()] if repo is not None else repo_roots()
     found = out.resolve()
-    if inside(found, root):
+    if any(inside(found, root) for root in roots):
         raise FetchError("--out must be outside the repo")
     if found.exists() and not found.is_dir():
         raise FetchError("--out must be a folder")
-    if inside((found / OUT_NAME).resolve(), root):
+    if any(inside((found / OUT_NAME).resolve(), root) for root in roots):
         raise FetchError(f"{OUT_NAME} must be outside the repo")
     return found
 
