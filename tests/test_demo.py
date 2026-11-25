@@ -99,7 +99,12 @@ def test_empty_pair_is_shown_as_text() -> None:
     data = small_data()
     page = demo.render(
         demo.Data(
-            data.as_of, data.total, data.extractors, data.runs, data.scores, None,
+            data.as_of,
+            data.total,
+            data.extractors,
+            data.runs,
+            data.scores,
+            None,
             data.tables,
         )
     )
