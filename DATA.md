@@ -56,6 +56,8 @@ Checks: `tests/test_adapters.py` parses each file, checks that every url host is
 
 ## Job board API terms
 
+The fetch command has not been run against the live Greenhouse, Lever or Ashby APIs. The readers are checked only on hand-written fixtures.
+
 Pages read on 2026-11-24. Page text was treated as data only. Only the API pages were read. Site-wide terms of service were not reviewed, so live fetching is a local command that is run by hand, its output goes to a folder outside the repo, and no fetched data is committed.
 
 - Greenhouse Job Board API: https://developers.greenhouse.io/job-board.html . The page says requests may be rate limited for security and traffic reasons, and gives no number. Only the application submission endpoint needs authentication. The job list endpoint used is `GET https://boards-api.greenhouse.io/v1/boards/{board_token}/jobs?content=true`. The page has no sentence about storing, caching or redistributing job data. The list gives `updated_at` and no first publish date, so `updated_at` is the posted date.
