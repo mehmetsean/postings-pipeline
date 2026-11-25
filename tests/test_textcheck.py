@@ -195,3 +195,203 @@ def problems_of(root: Path) -> list[str]:
         for path in textcheck.tracked_files(root)
         for line in textcheck.check_file(path, root)
     ]
+
+
+def build_png(
+    header: bytes | None = None,
+    idat: bytes | None = None,
+    extra: dict[str, bytes] | None = None,
+    order: list[str] | None = None,
+) -> bytes:
+    parts = {
+        "IHDR": chunk(b"IHDR", header or struct.pack(">IIBBBBB", 1, 1, 8, 0, 0, 0, 0)),
+        "IDAT": chunk(b"IDAT", zlib.compress(b"\x00\x00") if idat is None else idat),
+        "IEND": chunk(b"IEND"),
+    }
+    for name, raw in (extra or {}).items():
+        parts[name] = raw
+    names = order or ["IHDR", "IDAT", "IEND"]
+    return textcheck.PNG_SIGNATURE + b"".join(parts[n] for n in names)
+
+
+def ihdr(
+    w: int = 1,
+    h: int = 1,
+    depth: int = 8,
+    color: int = 0,
+    comp: int = 0,
+    filt: int = 0,
+    il: int = 0,
+) -> bytes:
+    return struct.pack(">IIBBBBB", w, h, depth, color, comp, filt, il)
+
+
+def test_build_png_default_is_clean() -> None:
+    assert textcheck.png_problem(build_png()) is None
+
+
+def test_iend_body_fails() -> None:
+    raw = build_png(extra={"IEND": chunk(b"IEND", b"secret words")})
+    assert textcheck.png_problem(raw) == "png: IEND is not empty"
+
+
+def test_iend_twice_fails() -> None:
+    raw = assemble(HEAD, chunk(b"IDAT", DATA), END, END)
+    assert textcheck.png_problem(raw) == "png: bytes after IEND"
+
+
+def test_ihdr_wrong_length_fails() -> None:
+    raw = build_png(header=ihdr() + b"hidden")
+    assert textcheck.png_problem(raw) == "png: IHDR length is not 13"
+    assert (
+        textcheck.png_problem(build_png(header=ihdr()[:12]))
+        == "png: IHDR length is not 13"
+    )
+
+
+@pytest.mark.parametrize(
+    ("header", "message"),
+    [
+        (ihdr(depth=3), "png: bad color type or bit depth"),
+        (ihdr(color=1), "png: bad color type or bit depth"),
+        (ihdr(color=2, depth=4), "png: bad color type or bit depth"),
+        (ihdr(w=0), "png: zero image size"),
+        (ihdr(h=0), "png: zero image size"),
+        (ihdr(comp=1), "png: bad IHDR method fields"),
+        (ihdr(filt=1), "png: bad IHDR method fields"),
+        (ihdr(il=2), "png: bad IHDR method fields"),
+    ],
+)
+def test_ihdr_bad_fields_fail(header: bytes, message: str) -> None:
+    assert textcheck.png_problem(build_png(header=header)) == message
+
+
+def test_raw_text_in_idat_fails() -> None:
+    raw = build_png(idat=b"this is plain hidden text, not zlib")
+    assert textcheck.png_problem(raw) == "png: bad zlib data"
+
+
+def test_text_after_zlib_stream_in_idat_fails() -> None:
+    raw = build_png(idat=zlib.compress(b"\x00\x00") + b"hidden")
+    assert textcheck.png_problem(raw) == "png: bytes after zlib stream"
+
+
+def test_pixel_data_size_must_match_exactly() -> None:
+    short = build_png(idat=zlib.compress(b"\x00"))
+    long = build_png(idat=zlib.compress(b"\x00\x00\x00"))
+    assert textcheck.png_problem(short) == "png: wrong decompressed size"
+    assert textcheck.png_problem(long) == "png: wrong decompressed size"
+
+
+def test_bad_filter_byte_fails() -> None:
+    raw = build_png(idat=zlib.compress(b"\x09\x00"))
+    assert textcheck.png_problem(raw) == "png: bad filter byte"
+
+
+def test_decompression_bomb_is_capped() -> None:
+    bomb = zlib.compress(b"\x00" * 50_000_000)
+    assert textcheck.png_problem(build_png(idat=bomb)) == "png: wrong decompressed size"
+    huge = build_png(header=ihdr(w=100_000, h=100_000), idat=bomb)
+    assert textcheck.png_problem(huge) == "png: image too large"
+
+
+def test_interlaced_image_needs_exact_size() -> None:
+    header = ihdr(w=3, h=3, il=1)
+    exact = b"\x00" * 15
+    assert (
+        textcheck.png_problem(build_png(header=header, idat=zlib.compress(exact)))
+        is None
+    )
+    wrong = zlib.compress(exact + b"x")
+    assert (
+        textcheck.png_problem(build_png(header=header, idat=wrong))
+        == "png: wrong decompressed size"
+    )
+
+
+def assemble(*parts: bytes) -> bytes:
+    return textcheck.PNG_SIGNATURE + b"".join(parts)
+
+
+DATA = zlib.compress(b"\x00\x00")
+HEAD = chunk(b"IHDR", ihdr())
+PAL_HEAD = chunk(b"IHDR", ihdr(color=3))
+PAL = chunk(b"PLTE", b"\x00\x00\x00")
+END = chunk(b"IEND")
+
+
+def test_idat_split_in_two_chunks_is_fine() -> None:
+    two = chunk(b"IDAT", DATA[:3]) + chunk(b"IDAT", DATA[3:])
+    assert textcheck.png_problem(assemble(HEAD, two, END)) is None
+
+
+def test_palette_rules() -> None:
+    gray = ihdr(color=3)
+    good = chunk(b"PLTE", b"\x00\x00\x00" * 2)
+    order = ["IHDR", "PLTE", "IDAT", "IEND"]
+    ok = build_png(header=gray, extra={"PLTE": good}, order=order)
+    assert textcheck.png_problem(ok) is None
+    for body in (b"", b"abcd", b"\x00" * 771):
+        bad = build_png(header=gray, extra={"PLTE": chunk(b"PLTE", body)}, order=order)
+        assert textcheck.png_problem(bad) == "png: bad PLTE length"
+    full = build_png(
+        header=gray, extra={"PLTE": chunk(b"PLTE", b"\x00" * 768)}, order=order
+    )
+    assert textcheck.png_problem(full) is None
+    assert textcheck.png_problem(build_png(header=gray)) == "png: missing PLTE"
+    text = chunk(b"PLTE", b"hidden text here")
+    with_text = build_png(header=ihdr(color=2), extra={"PLTE": text}, order=order)
+    assert textcheck.png_problem(with_text) == "png: bad PLTE length"
+    not_allowed = build_png(extra={"PLTE": good}, order=order)
+    assert (
+        textcheck.png_problem(not_allowed)
+        == "png: PLTE not allowed for this color type"
+    )
+
+
+def test_chunk_order_rules() -> None:
+    idat = chunk(b"IDAT", DATA)
+    cases = [
+        (assemble(PAL_HEAD, idat, PAL, END), "png: PLTE after IDAT"),
+        (assemble(PAL_HEAD, PAL, PAL, idat, END), "png: more than one PLTE"),
+        (assemble(idat, HEAD, END), "png: IHDR must come first and once"),
+        (assemble(HEAD, HEAD, idat, END), "png: IHDR must come first and once"),
+        (assemble(HEAD, END), "png: no IDAT chunk"),
+        (assemble(HEAD, idat, END, idat), "png: bytes after IEND"),
+        (assemble(HEAD, idat, END, END), "png: bytes after IEND"),
+        (assemble(HEAD, idat), "png: no IEND chunk"),
+        (
+            assemble(
+                HEAD, chunk(b"IDAT", DATA[:3]), PAL, chunk(b"IDAT", DATA[3:]), END
+            ),
+            "png: IDAT chunks are not contiguous",
+        ),
+    ]
+    for raw, message in cases:
+        assert textcheck.png_problem(raw) == message
+
+
+def test_suffix_is_case_insensitive(tmp_path: Path) -> None:
+    make_repo(tmp_path)
+    (tmp_path / "a.PNG").write_bytes(build_png(extra={"IEND": chunk(b"IEND", b"x")}))
+    assert problems_of(tmp_path) == ["a.PNG: png: IEND is not empty"]
+
+
+def test_png_name_without_signature_fails(tmp_path: Path) -> None:
+    make_repo(tmp_path)
+    (tmp_path / "a.png").write_bytes(b"just some text")
+    (tmp_path / "b.PNG").write_bytes(b"")
+    assert problems_of(tmp_path) == [
+        "a.png: png: no signature",
+        "b.PNG: png: no signature",
+    ]
+
+
+def test_signature_with_other_suffix_fails(tmp_path: Path) -> None:
+    make_repo(tmp_path)
+    (tmp_path / "a.txt").write_bytes(build_png())
+    (tmp_path / "b.dat").write_bytes(build_png(extra={"IEND": chunk(b"IEND", b"x")}))
+    assert problems_of(tmp_path) == [
+        "a.txt: png: signature in a file without a .png suffix",
+        "b.dat: png: IEND is not empty",
+    ]

@@ -16,6 +16,24 @@ BANNED_WORDS = (
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 PNG_CHUNKS = {b"IHDR", b"PLTE", b"IDAT", b"IEND"}
+COLOR_DEPTHS = {
+    0: (1, 2, 4, 8, 16),
+    2: (8, 16),
+    3: (1, 2, 4, 8),
+    4: (8, 16),
+    6: (8, 16),
+}
+CHANNELS = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}
+ADAM7 = (
+    (0, 0, 8, 8),
+    (4, 0, 8, 8),
+    (0, 4, 4, 8),
+    (2, 0, 4, 4),
+    (0, 2, 2, 4),
+    (1, 0, 2, 2),
+    (0, 1, 1, 2),
+)
+MAX_PNG_BYTES = 64 * 1024 * 1024
 HIDDEN_CATEGORIES = {"Cc", "Cf", "Cs", "Co", "Zl", "Zp"}
 ALLOWED_CONTROLS = {"\n", "\t", "\r"}
 WORD_PATTERN = re.compile(
@@ -41,7 +59,57 @@ def banned_words(text: str) -> list[str]:
     return [m.group(1).lower() for m in WORD_PATTERN.finditer(plain)]
 
 
+def png_layout(header: bytes) -> tuple[list[tuple[int, int]], int, int] | str:
+    width, height, depth, color, comp, filt, interlace = struct.unpack(
+        ">IIBBBBB", header
+    )
+    if color not in COLOR_DEPTHS or depth not in COLOR_DEPTHS[color]:
+        return "png: bad color type or bit depth"
+    if width == 0 or height == 0:
+        return "png: zero image size"
+    if comp != 0 or filt != 0 or interlace not in (0, 1):
+        return "png: bad IHDR method fields"
+    bits = CHANNELS[color] * depth
+    if interlace == 0:
+        passes = [(width, height)]
+    else:
+        passes = []
+        for x0, y0, dx, dy in ADAM7:
+            w = (width - x0 + dx - 1) // dx
+            h = (height - y0 + dy - 1) // dy
+            if w > 0 and h > 0:
+                passes.append((w, h))
+    rows = [((w * bits + 7) // 8 + 1, h) for w, h in passes]
+    total = sum(size * h for size, h in rows)
+    return rows, total, color
+
+
+def png_pixels_problem(
+    data: bytes, rows: list[tuple[int, int]], total: int
+) -> str | None:
+    if total > MAX_PNG_BYTES:
+        return "png: image too large"
+    inflater = zlib.decompressobj()
+    try:
+        out = inflater.decompress(data, total + 1)
+    except zlib.error:
+        return "png: bad zlib data"
+    if len(out) != total:
+        return "png: wrong decompressed size"
+    if not inflater.eof or inflater.unconsumed_tail or inflater.unused_data:
+        return "png: bytes after zlib stream"
+    pos = 0
+    for size, count in rows:
+        if any(out[pos + i * size] > 4 for i in range(count)):
+            return "png: bad filter byte"
+        pos += size * count
+    return None
+
+
 def png_problem(raw: bytes) -> str | None:
+    if not raw.startswith(PNG_SIGNATURE):
+        return "png: no signature"
+    chunks = []
     pos = len(PNG_SIGNATURE)
     while pos < len(raw):
         if pos + 8 > len(raw):
@@ -56,10 +124,46 @@ def png_problem(raw: bytes) -> str | None:
         crc = struct.unpack(">I", raw[end - 4 : end])[0]
         if zlib.crc32(raw[pos + 4 : end - 4]) != crc:
             return "png: bad chunk crc"
+        chunks.append((kind, raw[pos + 8 : end - 4]))
         pos = end
         if kind == b"IEND":
-            return "png: bytes after IEND" if pos < len(raw) else None
-    return "png: no IEND chunk"
+            break
+    if not chunks or chunks[-1][0] != b"IEND":
+        return "png: no IEND chunk"
+    if pos < len(raw):
+        return "png: bytes after IEND"
+    kinds = [kind for kind, _ in chunks]
+    if kinds[0] != b"IHDR" or kinds.count(b"IHDR") != 1:
+        return "png: IHDR must come first and once"
+    if chunks[-1][1]:
+        return "png: IEND is not empty"
+    if kinds.count(b"PLTE") > 1:
+        return "png: more than one PLTE"
+    if b"IDAT" not in kinds:
+        return "png: no IDAT chunk"
+    first = kinds.index(b"IDAT")
+    last = len(kinds) - 1 - kinds[::-1].index(b"IDAT")
+    if kinds[first : last + 1].count(b"IDAT") != last - first + 1:
+        return "png: IDAT chunks are not contiguous"
+    if b"PLTE" in kinds and kinds.index(b"PLTE") > first:
+        return "png: PLTE after IDAT"
+    header = chunks[0][1]
+    if len(header) != 13:
+        return "png: IHDR length is not 13"
+    layout = png_layout(header)
+    if isinstance(layout, str):
+        return layout
+    rows, total, color = layout
+    palette = [body for kind, body in chunks if kind == b"PLTE"]
+    if palette:
+        if color in (0, 4):
+            return "png: PLTE not allowed for this color type"
+        if len(palette[0]) == 0 or len(palette[0]) % 3 or len(palette[0]) > 768:
+            return "png: bad PLTE length"
+    elif color == 3:
+        return "png: missing PLTE"
+    data = b"".join(body for kind, body in chunks if kind == b"IDAT")
+    return png_pixels_problem(data, rows, total)
 
 
 def walk_files(root: Path) -> list[Path]:
@@ -91,8 +195,11 @@ def check_file(path: Path, root: Path) -> list[str]:
     if path.is_symlink() or not path.is_file():
         return problems
     raw = path.read_bytes()
-    if path.suffix == ".png" and raw.startswith(PNG_SIGNATURE):
+    is_png_name = path.suffix.lower() == ".png"
+    if is_png_name or raw.startswith(PNG_SIGNATURE):
         found = png_problem(raw)
+        if found is None and not is_png_name:
+            found = "png: signature in a file without a .png suffix"
         return problems + ([f"{name}: {found}"] if found else [])
     text = raw.decode("utf-8", errors="replace")
     problems += [f"{name}: {c}" for c in bad_chars(text)]
