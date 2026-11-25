@@ -6,8 +6,8 @@ Context: the pipeline must find exact duplicates, near duplicates and reposts in
 
 Options:
 
-- All pairs with word-shingle Jaccard: the cost grows with the square of the number of postings times the words in a posting. It is kept as a reference for small sizes in the planned benchmark.
-- MinHash with locality sensitive hashing: signatures are linear in the input, the result is approximate, and it adds two settings (bands and rows). It is a reference option and is not built.
+- All pairs with word-shingle Jaccard: the cost grows with the square of the number of postings times the words in a posting. It is planned as a reference for small sizes in the planned benchmark.
+- MinHash with locality sensitive hashing: not built and not measured here.
 - Block on the normalized (company, title) key, then 3-word shingle Jaccard inside each block.
 
 Decision: the third option, plus an exact hash link. The hash is SHA-256 of the block key and the lowercase clean description; posted_date is left out, so a repost is also an exact hash match, and the text is compared again on a hash match. Two postings are linked when their hashes match or their Jaccard inside one block is at least `DEDUP_THRESHOLD` in `src/postings_pipeline/config.py`. Links are joined into connected components, so a chain A~B, B~C is one group. Cost is linear in the text for blocking plus the sum of squared block sizes times the words per posting.
