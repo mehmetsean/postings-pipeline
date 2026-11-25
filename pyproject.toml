@@ -11,6 +11,7 @@ requires-python = ">=3.12"
 license = "LicenseRef-Proprietary"
 license-files = ["LICENSE"]
 dependencies = [
+    "httpx==0.28.1",
     "jsonschema==4.26.0",
     "rfc3986-validator==0.1.1",
 ]

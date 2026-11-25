@@ -1,9 +1,10 @@
 """Score field extraction on a generator folder.
 
-Usage: python scripts/eval.py DIR
+Usage: python scripts/eval.py DIR [--replies FILE] [--model NAME]
 DIR holds postings.jsonl, labels.jsonl and plan.json from the generator.
-The regex baseline is scored for family A and family H apart. A provider is
-scored the same way when it is passed to evaluate() in code.
+The regex baseline is scored for family A and family H apart.
+Add --replies data/replies.jsonl to score saved model replies the same way,
+with no Ollama running. Add --model NAME (repeatable) to score some models only.
 
 Metric definitions:
 - Fields: remote_policy, seniority, salary_min, salary_max, currency,

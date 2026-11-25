@@ -8,3 +8,4 @@
 - Normalizer, dedup with repost and stale rules, dedup scoring and threshold tuning.
 - Loader, bulk and static export, report.json and the postings-pipeline command.
 - Extraction core: provider interface, fake provider, prompt, reply check, retries, SQLite cache, regex baseline and the extraction scoring script.
+- Ollama provider limited to localhost, replay provider, recorder, saved replies of two local models and `scripts/eval.py --replies`.

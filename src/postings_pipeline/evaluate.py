@@ -13,8 +13,11 @@ from postings_pipeline.load import (
     load_families,
     load_labels,
     load_postings,
+    short,
 )
 from postings_pipeline.normalize import clean_text
+from postings_pipeline.provider import ProviderError
+from postings_pipeline.replay import ReplayProvider, load_replies, models_in
 from postings_pipeline.schema import LABEL_FIELDS
 
 SCALARS = tuple(key for key in LABEL_FIELDS if key != "skills")
@@ -167,13 +170,29 @@ def by_family(families: dict[str, str], ids: list[str], family: str) -> list[str
     return [ident for ident in ids if families[ident] == family]
 
 
+def load_texts(folder: Path) -> dict[str, str]:
+    found = {
+        str(p["id"]): clean_text(str(p["description"])) for p in load_postings(folder)
+    }
+    return {ident: found[ident] for ident in sorted(found)}
+
+
+def replay_extractors(path: Path, chosen: list[str]) -> dict[str, Extractor]:
+    saved = load_replies(path)
+    have = models_in(saved)
+    for name in chosen:
+        if name not in have:
+            raise LoadError(f"{path.name}: no replies for model {short(name)}")
+    return {
+        name: Extractor(ReplayProvider(name, saved), name) for name in chosen or have
+    }
+
+
 def evaluate(folder: Path, extractors: dict[str, Extractor] | None = None) -> str:
-    postings = load_postings(folder)
+    texts = load_texts(folder)
     labels = load_labels(folder)
     families = load_families(folder)
-    found = {str(p["id"]): clean_text(str(p["description"])) for p in postings}
-    ids = sorted(found)
-    texts = {ident: found[ident] for ident in ids}
+    ids = list(texts)
     for ident in ids:
         if ident not in labels or ident not in families:
             raise LoadError(f"{ident}: missing from labels.jsonl or plan.json")
@@ -193,10 +212,17 @@ def evaluate(folder: Path, extractors: dict[str, Extractor] | None = None) -> st
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Score extraction on a data folder.")
     parser.add_argument("folder", type=Path)
+    parser.add_argument("--replies", type=Path, help="score saved model replies")
+    parser.add_argument("--model", action="append", default=[], help="one model name")
     args = parser.parse_args(argv)
+    if args.model and args.replies is None:
+        parser.error("--model needs --replies")
     try:
-        print(evaluate(args.folder))
-    except LoadError as error:
+        extractors = None
+        if args.replies is not None:
+            extractors = replay_extractors(args.replies, args.model)
+        print(evaluate(args.folder, extractors))
+    except (LoadError, ProviderError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
     return 0
