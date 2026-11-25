@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0 (not released yet)
 
 - Scaffold: pinned stack, license fields, Makefile, CI workflow, text check.
 - Posting schema, validator with two extra rules, NOTICE.txt writer.
@@ -13,3 +13,5 @@
 - Greenhouse, Lever and Ashby readers with hand-written fixtures, the `fetch` command (one request per second, refuses paths inside the repo) and the API terms notes in DATA.md.
 - README notes on how removed, changed and model calls are counted.
 - Demo page: `make demo`, `docs/demo/index.html` with `NOTICE.txt`, tests for the generator, two screenshots.
+- `scripts/reproduce_readme.py --check`, `make reproduce` and a numbers block in the README that the script rebuilds.
+- README final pass: why, numbers, limits, and exact wording for removed, changed and model calls.
