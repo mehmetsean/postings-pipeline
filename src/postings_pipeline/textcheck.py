@@ -37,13 +37,25 @@ def banned_words(text: str) -> list[str]:
     return [m.group(1).lower() for m in WORD_PATTERN.finditer(plain)]
 
 
+def walk_files(root: Path) -> list[Path]:
+    found = []
+    for path in sorted(root.rglob("*")):
+        if ".git" in path.relative_to(root).parts:
+            continue
+        found.append(path)
+    return found
+
+
 def tracked_files(root: Path) -> list[Path]:
-    out = subprocess.run(
-        ["git", "ls-files", "-z", "-co", "--exclude-standard"],
-        cwd=root,
-        capture_output=True,
-        check=True,
-    ).stdout
+    try:
+        out = subprocess.run(
+            ["git", "ls-files", "-z", "-co", "--exclude-standard"],
+            cwd=root,
+            capture_output=True,
+            check=True,
+        ).stdout
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        return walk_files(root)
     names = [n for n in out.decode("utf-8", errors="replace").split("\0") if n]
     return [root / n for n in names]
 
