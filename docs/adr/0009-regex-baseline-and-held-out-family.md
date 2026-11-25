@@ -8,7 +8,7 @@ Options:
 
 - Report only model results.
 - A regex baseline written from family A phrasings, scored on family A and on family H apart.
-- A baseline tuned on both families: a high score, but no held-out result.
+- A baseline tuned on both families: no held-out result.
 
 Decision: the second option. The patterns read the family A sentences only (work mode, level, years, skills, salary). When no salary is found the baseline returns currency `USD`, the same rule the prompt gives. `scripts/eval.py` prints family A and family H as two tables, with the metric definitions in its header.
 

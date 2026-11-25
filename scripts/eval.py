@@ -18,6 +18,8 @@ Metric definitions:
 - Salary compares integers, so "$120k" equals 120000.
 - A failed posting counts as all-null predictions, so it lowers recall.
 - A ratio with an empty denominator prints n/a.
+- The regex baseline returns USD when it finds no salary, so its currency
+  scores equal the share of USD labels where it finds nothing.
 """
 
 import sys

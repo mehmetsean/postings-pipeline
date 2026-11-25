@@ -2,14 +2,14 @@
 
 Status: accepted.
 
-Context: model calls are slow and a rerun on unchanged text must not call the model again. A posting that failed after 3 attempts must not be asked again on every run either.
+Context: a rerun on unchanged text must not call the model again. A posting that failed after 3 attempts must not be asked again on every run either.
 
 Options:
 
 - Cache each model reply: a rerun still repeats the retry logic, and a failed posting has no single reply.
 - Cache the final outcome per key in a SQLite file from the standard library, with the validated fields or the failed reason.
-- A JSON file per posting: more files, no single place to read or clear.
+- A JSON file per posting: one file per key, no single place to read or clear.
 
 Decision: the second option. The key is the SHA-256 of the JSON list of model name, prompt version and clean text, so the three parts cannot slide into each other. A prompt change needs a version bump by hand; a test checks that two versions and two models do not share a key. A stored row that is not valid JSON, has the wrong shape or fails the reply check is treated as a miss and replaced.
 
-Consequence: a warm rerun makes zero provider calls, failed postings included, and a hypothesis test checks that the second call returns the stored outcome with no provider call. The cache has no expiry. Postings with the same clean text share one entry.
+Consequence: a warm rerun makes zero provider calls, failed postings included, and a hypothesis test checks that the second call returns the stored outcome with no provider call. The cache has no expiry, so a failed outcome is cached permanently until the prompt version or model changes. Postings with the same clean text share one entry.

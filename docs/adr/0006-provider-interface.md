@@ -6,9 +6,9 @@ Context: extraction needs a model, but tests and CI must run with no model, no n
 
 Options:
 
-- Call one model client from the extractor: simple, but every test needs that client or a patch of it.
+- Call one model client from the extractor: tests need that client or a patch of it.
 - A `Provider` protocol with one method, `complete(prompt) -> str`, and the extractor takes any object that has it.
-- A larger interface with options such as temperature and a system prompt: more to fake in tests.
+- A larger interface with options such as temperature and a system prompt: a fake has to implement each option.
 
 Decision: the second option. The built provider is `FakeProvider`: scripted replies in order, a call counter, a list of the prompts it saw, and a `ProviderError` when the replies run out. The extractor and the cache never import a concrete model class. A provider error is not a bad reply: it is raised to the caller and nothing is cached.
 
