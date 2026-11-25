@@ -200,6 +200,26 @@ def test_empty_text_and_bad_dates_are_clean_errors() -> None:
     fails("lever", data, "lever job 1: createdAt is not a date")
 
 
+TEXT_FIELDS = [
+    row
+    for row in MISSING
+    if row[2] not in ("id", "updated_at", "createdAt", "publishedAt")
+]
+
+
+@pytest.mark.parametrize(("name", "path", "field"), TEXT_FIELDS)
+def test_whitespace_only_text_is_a_clean_error(
+    name: str, path: tuple[str | int, ...], field: str
+) -> None:
+    for blank in (" ", "\t\n ", "\u00a0"):
+        data = json.loads(text_of(name))
+        node = data
+        for step in path[:-1]:
+            node = node[step]
+        node[path[-1]] = blank
+        fails(name, data, f"{name} job 1: {path[-1]} is empty")
+
+
 def test_wrong_top_level_shape_is_a_clean_error() -> None:
     fails("greenhouse", [], "greenhouse: top level is not an object")
     fails("greenhouse", {}, "greenhouse: missing field jobs")
@@ -252,6 +272,18 @@ def test_short_id_gets_a_hash_suffix_to_reach_eight_characters() -> None:
     assert short == "lever-1-9e5d695d"
     assert ID_RULE.match(short)
     assert make_id("lever", "2") != short
+
+
+def test_ids_with_a_leading_or_trailing_dash_get_a_hash_suffix() -> None:
+    for source_id in ("-", "a-", "-a", "--"):
+        found = make_id("lever", source_id)
+        assert ID_RULE.match(found)
+        assert "--" not in found
+    assert re.fullmatch(r"lever-[0-9a-f]{8}", make_id("lever", "-"))
+    assert make_id("lever", "-") != make_id("lever", "--")
+    assert re.fullmatch(r"lever-a-[0-9a-f]{8}", make_id("lever", "a-"))
+    assert re.fullmatch(r"lever-a-[0-9a-f]{8}", make_id("lever", "-a"))
+    assert make_id("lever", "a-") != make_id("lever", "-a")
 
 
 def test_id_of_exactly_64_characters_is_kept_whole() -> None:
