@@ -167,3 +167,36 @@ def test_main_writes_the_folder(tmp_path: Path) -> None:
     assert code == 0
     assert (tmp_path / "d" / "index.html").is_file()
     assert (tmp_path / "d" / "NOTICE.txt").is_file()
+
+
+def test_headers_only_table_is_an_error() -> None:
+    text = "### T\n\n| a | b |\n| --- | --- |\n"
+    message = re.escape("benchmark.md: no table in section T")
+    with pytest.raises(demo.DemoError, match=message):
+        demo.read_table(text, "T")
+
+
+def test_find_pair_none_when_no_pair_or_low_score(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    postings = demo.load_postings(folder)
+    as_of = demo.load_as_of(folder)
+    assert demo.find_pair([], as_of) is None
+    assert demo.find_pair(postings, as_of) is not None
+    monkeypatch.setattr(demo, "jaccard", lambda a, b: 0.0)
+    assert demo.find_pair(postings, as_of) is None
+
+
+def test_main_without_work_uses_a_temp_folder(tmp_path: Path) -> None:
+    code = demo.main(["--out", str(tmp_path / "d")])
+    assert code == 0
+    assert (tmp_path / "d" / "index.html").is_file()
+
+
+def test_main_reports_a_missing_benchmark(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    missing = tmp_path / "none.md"
+    code = demo.main(["--out", str(tmp_path / "d"), "--benchmark", str(missing)])
+    assert code == 1
+    assert "error:" in capsys.readouterr().err
