@@ -9,7 +9,6 @@ from postings_pipeline import normalize as norm_module
 from postings_pipeline.dedup import digest
 from postings_pipeline.normalize import (
     LOCATION_TABLE,
-    MAX_PASSES,
     clean_company,
     clean_location,
     clean_text,
@@ -63,7 +62,7 @@ def test_entities_are_decoded_until_the_text_is_stable() -> None:
 def test_nested_entities_stop_at_the_pass_cap() -> None:
     nested = "&" + "amp;" * 30 + "x"
     result = clean_text(nested)
-    assert result == "&" + "amp;" * (30 - MAX_PASSES) + "x"
+    assert result == "&" + "amp;" * (30 - 10) + "x"
 
 
 def test_decode_passes_are_bounded_without_timing(
@@ -78,7 +77,7 @@ def test_decode_passes_are_bounded_without_timing(
 
     monkeypatch.setattr(norm_module.html, "unescape", counting)
     clean_text("&" + "amp;" * 20000)
-    assert len(calls) <= MAX_PASSES
+    assert len(calls) <= 10
 
 
 def test_zero_width_space_is_removed() -> None:
