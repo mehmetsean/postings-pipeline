@@ -12,6 +12,11 @@ Runtime dependencies: jsonschema (pinned 4.26.0), httpx (pinned 0.28.1) and rfc3
 - anyio: MIT (installed by httpx)
 - certifi: MPL-2.0 (installed by httpx)
 - idna: BSD-3-Clause (installed by httpx)
+- attrs: MIT (installed by jsonschema)
+- referencing: MIT (installed by jsonschema)
+- jsonschema-specifications: MIT (installed by jsonschema)
+- rpds-py: MIT (installed by jsonschema)
+- typing-extensions: PSF-2.0 (installed by jsonschema)
 - pytest: MIT
 - pytest-cov: MIT
 - hypothesis: MPL-2.0
