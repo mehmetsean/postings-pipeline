@@ -60,7 +60,7 @@ Eight steps with a rough size in lines of code and tests (data files not counted
 4. Ollama provider and saved replies (built, about 400 lines). The provider, its host check, the replay provider (key: model and prompt hash), and every model attempt saved in order to a small committed JSONL file (fields as listed under Extraction) so model precision and recall can be rebuilt without Ollama.
 5. Incremental runs and benchmark (built). State file, idempotent reruns, `benchmarks/run.py` on 100,000 synthetic postings.
 6. Source adapters (built, about 600 lines). Three readers on fixtures, the live fetch command, DATA.md terms notes.
-7. Demo page (built). `make demo`, the static page, a hand-written inline SVG diagram in place of Mermaid (the page makes no external call), the browser check.
+7. Demo page (built). `make demo`, the static page, a hand-written inline SVG diagram in place of Mermaid (the page makes no external call), `tests/test_demo.py`.
 8. README and reproduce check (built). The README final pass, the numbers block, `scripts/reproduce_readme.py --check` and `make reproduce` (rebuilds the block in a temp folder with a fresh cache, checks the benchmark file format and the other numbers in the README, and runs a negative case). The two screenshots belong to step 7. ADRs were written with each step.
 
 ## Data flow
@@ -84,7 +84,7 @@ flowchart LR
   X -.-> EV
 ```
 
-Modules: `generate`, `normalize`, `dedup`, `scoring`, `load`, `pipeline`, `export`, `report`, `cli`, `provider`, `prompt`, `reply`, `outcome`, `cache`, `extract`, `baseline`, `evaluate`, `replay`, `record`, `state`, `adapters` and `fetch` are built. Each takes plain dicts or small dataclasses and returns the same. No module imports the CLI (a test checks this). No module in `src` other than `provider` imports httpx or the Ollama class (a test checks this).
+Modules: `generate`, `normalize`, `dedup`, `scoring`, `load`, `pipeline`, `export`, `report`, `cli`, `provider`, `prompt`, `reply`, `outcome`, `cache`, `extract`, `baseline`, `evaluate`, `replay`, `record`, `state`, `adapters`, `fetch`, `demo`, `reproduce`, `textcheck`, `notice`, `schema`, `templates`, `words` and `config` are built. Each takes plain dicts or small dataclasses and returns the same. No module imports the CLI (a test checks this). No module in `src` other than `provider` imports httpx or the Ollama class (a test checks this).
 
 ## Design choices and trade-offs
 
@@ -179,7 +179,7 @@ Learning and portfolio software, provided as is. It is not a hiring, legal or em
 
 ## ADR list
 
-Each ADR is a short file in docs/adr, written when the feature is built. ADRs 1 to 14 are written.
+Each ADR is a short file in docs/adr, written when the feature is built. ADRs 1 to 15 are written.
 
 1. Python 3.12 with uv, mypy strict, small modules with plain dict inputs.
 2. The posting schema in this repo is the only export shape; pipeline flags live in report.json.
