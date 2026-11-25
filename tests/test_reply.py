@@ -13,20 +13,7 @@ from postings_pipeline.reply import (
     parse_reply,
     read_reply,
 )
-
-GOOD = {
-    "remote_policy": "hybrid",
-    "seniority": "senior",
-    "salary_min": 90000,
-    "salary_max": 110000,
-    "currency": "EUR",
-    "skills": ["python", "sql"],
-    "years_experience": 5,
-}
-
-
-def with_change(**changes: object) -> dict[str, object]:
-    return {**GOOD, **changes}
+from replies import GOOD, with_change
 
 
 def test_fake_provider_replays_in_order_and_counts() -> None:
