@@ -12,4 +12,4 @@ Options:
 
 Decision: the second option. The patterns read the family A sentences only (work mode, level, years, skills, salary). When no salary is found the baseline returns currency `USD`, the same rule the prompt gives. `scripts/eval.py` prints family A and family H as two tables, with the metric definitions in its header.
 
-Consequence: on family A the baseline matches the template by construction, so that table shows the floor of a template reader, not skill on real text. The family H table is the held-out result. `tests/test_baseline.py` builds its input from family A sentences only.
+Consequence: on family A the baseline matches the template by construction, so that table shows the floor of a template reader, not skill on real text. The family H table is the held-out result. `test_regex_family_a_is_scored_apart_from_family_h` in `tests/test_evaluate.py` checks both tables.
