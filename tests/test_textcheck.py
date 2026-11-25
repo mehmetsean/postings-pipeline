@@ -1,6 +1,8 @@
+import struct
 import subprocess
 import sys
 import unicodedata
+import zlib
 from pathlib import Path
 
 import pytest
@@ -119,14 +121,71 @@ def test_fallback_when_git_is_missing(
     assert textcheck.tracked_files(tmp_path) == [tmp_path / "a.md"]
 
 
-def test_real_png_is_skipped_but_fake_png_is_checked(tmp_path: Path) -> None:
+def chunk(kind: bytes, body: bytes = b"") -> bytes:
+    crc = zlib.crc32(kind + body)
+    return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", crc)
+
+
+def clean_png() -> bytes:
+    header = struct.pack(">IIBBBBB", 1, 1, 8, 0, 0, 0, 0)
+    data = zlib.compress(b"\x00\x00")
+    parts = [chunk(b"IHDR", header), chunk(b"IDAT", data), chunk(b"IEND")]
+    return textcheck.PNG_SIGNATURE + b"".join(parts)
+
+
+def png_result(tmp_path: Path, raw: bytes) -> list[str]:
+    tmp_path.mkdir(exist_ok=True)
     make_repo(tmp_path)
-    (tmp_path / "ok.png").write_bytes(textcheck.PNG_SIGNATURE + b"\x00\x01\x07")
-    assert textcheck.main(tmp_path) == 0
+    (tmp_path / "a.png").write_bytes(raw)
+    return problems_of(tmp_path)
+
+
+def test_clean_png_passes(tmp_path: Path) -> None:
+    assert png_result(tmp_path, clean_png()) == []
+
+
+def test_real_screenshots_pass() -> None:
+    root = Path(__file__).resolve().parents[1]
+    shots = sorted((root / "docs" / "screenshots").glob("*.png"))
+    assert len(shots) == 2
+    for shot in shots:
+        assert textcheck.png_problem(shot.read_bytes()) is None
+
+
+def test_png_with_text_chunk_fails(tmp_path: Path) -> None:
+    raw = clean_png()
+    head, tail = raw[:-12], raw[-12:]
+    bad = head + chunk(b"tEXt", b"note\x00hello") + tail
+    assert png_result(tmp_path, bad) == ["a.png: png: chunk b'tEXt' is not allowed"]
+
+
+def test_png_with_trailing_text_fails(tmp_path: Path) -> None:
+    bad = clean_png() + b"hidden words"
+    assert png_result(tmp_path, bad) == ["a.png: png: bytes after IEND"]
+
+
+def test_png_with_bad_length_fails(tmp_path: Path) -> None:
+    raw = clean_png()
+    cut = raw[:20]
+    assert png_result(tmp_path, cut) == ["a.png: png: bad chunk length"]
+    stub = textcheck.PNG_SIGNATURE + b"\x00\x00"
+    assert png_result(tmp_path / "x", stub) == ["a.png: png: cut chunk header"]
+
+
+def test_png_with_bad_crc_or_no_end_fails(tmp_path: Path) -> None:
+    raw = bytearray(clean_png())
+    raw[29] ^= 0xFF
+    assert png_result(tmp_path, bytes(raw)) == ["a.png: png: bad chunk crc"]
+    no_end = clean_png()[:-12]
+    assert png_result(tmp_path / "y", no_end) == ["a.png: png: no IEND chunk"]
+
+
+def test_fake_png_is_still_text_checked(tmp_path: Path) -> None:
+    make_repo(tmp_path)
     (tmp_path / "fake.png").write_bytes(b"x\x00y")
     assert textcheck.main(tmp_path) == 1
     em = unicodedata.lookup("EM DASH")
-    (tmp_path / f"n{em}.png").write_bytes(textcheck.PNG_SIGNATURE)
+    (tmp_path / f"n{em}.png").write_bytes(clean_png())
     assert any("file name" in p for p in problems_of(tmp_path))
 
 
