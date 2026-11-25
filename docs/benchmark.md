@@ -1,6 +1,6 @@
 # Extraction benchmark
 
-Status: this file holds the extraction accuracy table. The dedup and 100,000 posting runs are planned and are not in this file yet.
+Status: this file holds the extraction accuracy table and, in the last section, the dedup, normalize and throughput benchmark on 100,000 postings.
 
 All numbers come from synthetic data: seed 1, 500 postings from the seeded generator. Family A is the template family the regex baseline was written against. Family H is a held-out family of templates the baseline never saw. A saved reply is one model answer; the replay provider feeds them back, so no Ollama is needed to check the table.
 
@@ -73,3 +73,60 @@ Columns: exact match, precision, recall. Skills have no exact match, so that cel
 | qwen3:8b | H | currency | 1.000 | 1.000 | 1.000 |
 | qwen3:8b | H | skills | - | 0.947 | 1.000 |
 | qwen3:8b | H | years_experience | 0.992 | 0.990 | 1.000 |
+
+## Dedup, normalize and throughput benchmark
+
+Status: measured. The script is `benchmarks/run.py`. Every number below was printed by it, in three runs one after the other on one machine. Seconds differ between runs; the table shows all three.
+
+Machine: Darwin 27.2.1, Apple M4, 16 GB RAM, Python 3.12.13
+
+### Check it
+
+1. Check free space: `df -h ~ /Volumes/DevData`
+2. Install: `make setup`
+3. Run (about 1.5 minutes): `python benchmarks/run.py --scratch DIR`. DIR must be outside the repo and outside the temp folder. The script writes its data sets under `DIR/postings-pipeline-bench` and a small cache folder per run, and prints the tables.
+4. Small version for a quick look: `python benchmarks/run.py --scratch DIR --n 3000 --sample 800 --model-sample 20`
+5. The tests in `tests/test_benchmark.py` run a small version, the unit conversion, the scratch refusal and the stop on a different exact duplicate set.
+
+### Data and checks
+
+- 100,000 postings from the seeded generator in repeat mode (seed 7), 5,000 postings for the all pairs comparison (seed 8, repeat mode, a separate generator run, not a cut of the large one), and the seed 1 run of 500 postings for the model rows. The folders sit under the scratch folder, never in the repo.
+- Block size b at 100,000 postings: largest block 13 postings, average 2.40 postings per block (41,692 blocks). Repeat mode keeps b small by design, so the blocking numbers below are for small blocks.
+- Exact duplicate check, run before any timing is printed: blocking and all pairs find the same 450 exact duplicate pairs on the 5,000 sample. The baseline loop and the pipeline find the same exact duplicate groups at 100,000 postings (18,000 postings sit in a group with at least one other posting). A difference stops the script with no timing.
+- Near duplicates: on the 5,000 sample, blocking joins 650 postings to an earlier posting and all pairs joins 763. The gap of 113 postings holds pairs whose company or title text differs (they land in another block). It may also hold links between unrelated postings that share template text at the threshold in `DEDUP_THRESHOLD`. The script does not split the two. `tests/test_benchmark.py` checks on the seed 1 run that every planted expected miss is found by all pairs and not by blocking, and that all pairs finds at least that many.
+- The baseline loop lowercases, collapses whitespace and hashes with SHA-256 into a dict. It has no NFKC, no HTML strip and no company or location rules, so it does less work than the pipeline path. Its speed advantage is not a fair speed comparison.
+- Peak memory is `ru_maxrss` of the process of one method (bytes on macOS, kilobytes on Linux, converted by platform). It includes loading the data, so the four 100,000 posting rows share one value.
+
+### Dedup, normalize and regex
+
+| Method | Postings | Seconds, run 1 | Seconds, run 2 | Seconds, run 3 | Postings per second, run 3 | Peak MB, run 3 |
+| --- | --- | --- | --- | --- | --- | --- |
+| dedup, blocking plus Jaccard (sample) | 5000 | 0.061 | 0.061 | 0.071 | 70,345 | 67 |
+| dedup, all pairs (sample) | 5000 | 59.023 | 61.908 | 56.507 | 88 | 136 |
+| dedup, blocking plus Jaccard | 100000 | 1.772 | 2.028 | 1.698 | 58,902 | 510 |
+| normalize and exact dedup, baseline loop | 100000 | 0.366 | 0.376 | 0.354 | 282,675 | 510 |
+| normalize and exact dedup, pipeline | 100000 | 0.620 | 0.676 | 0.589 | 169,879 | 510 |
+| extraction, regex baseline | 100000 | 0.545 | 0.608 | 0.523 | 191,356 | 510 |
+
+All pairs on 5,000 postings takes about 800 to 1000 times longer than blocking on the same sample (run 1: 59.023 seconds against 0.061, run 3: 56.507 against 0.071). All pairs is not run at 100,000 postings.
+
+### Model replay
+
+The model rows replay the saved replies in `data/replies.jsonl` on the first 200 postings of the seed 1 run. They time the pipeline, the reply check and the SQLite cache. They do not time a live model, so the rates say nothing about Ollama speed. Cold means an empty cache; warm means the cache of the cold run.
+
+| Method | Postings | Seconds, run 1 | Seconds, run 2 | Seconds, run 3 | Postings per minute, run 3 | Peak MB, run 3 |
+| --- | --- | --- | --- | --- | --- | --- |
+| qwen3:8b, cache cold | 200 | 0.073 | 0.487 | 0.165 | 72,728 | 39 |
+| qwen3:8b, cache warm | 200 | 0.009 | 0.009 | 0.008 | 1,476,847 | 38 |
+| llama3.2:3b, cache cold | 200 | 15.740 | 0.122 | 0.056 | 213,297 | 39 |
+| llama3.2:3b, cache warm | 200 | 0.008 | 0.008 | 0.008 | 1,465,977 | 38 |
+
+- Cold runs: qwen3:8b made 196 model calls and had 4 cache hits (postings with the same text); llama3.2:3b made 197 calls and had 4 hits. None failed.
+- Warm runs: 0 model calls and 200 cache hits for both models.
+- The cold seconds are the least stable numbers. The cache commits to disk after every posting, and the scratch folder sits on an external disk. Run 1 shows the largest spread: 15.740 seconds for llama3.2:3b against 0.056 and 0.122 in the other runs. The cause was not measured.
+
+### Limits
+
+- One Mac, three runs, one data seed per set. No confidence interval is given.
+- Synthetic postings from templates. Real text may have larger blocks and different timing.
+- The Ollama version and model tags in the table above belong to the extraction accuracy run, not to this benchmark.
