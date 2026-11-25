@@ -5,9 +5,10 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from postings_pipeline.extract import MAX_ATTEMPTS
+from postings_pipeline.extract import MAX_ATTEMPTS, Extractor
 from postings_pipeline.load import LoadError, read_lines, short
 from postings_pipeline.notice import write_notice
+from postings_pipeline.prompt import PROMPT_VERSION
 from postings_pipeline.provider import Provider, ProviderError
 
 REPLIES_NAME = "replies.jsonl"
@@ -139,3 +140,14 @@ def write_replies(folder: Path, saved: list[SavedReply]) -> Path:
     os.replace(temp, path)
     write_notice(folder)
     return path
+
+
+def record_model(
+    inner: Provider, model: str, texts: dict[str, str], version: str = PROMPT_VERSION
+) -> list[SavedReply]:
+    recorder = Recorder(inner, model, version)
+    extractor = Extractor(recorder, model, version=version)
+    for ident in sorted(texts):
+        recorder.start(ident)
+        extractor.extract(texts[ident])
+    return recorder.saved
