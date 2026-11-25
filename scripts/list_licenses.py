@@ -2,6 +2,7 @@ from importlib.metadata import metadata
 
 NAMES = [
     "jsonschema",
+    "httpx",
     "rfc3986-validator",
     "pytest",
     "pytest-cov",
