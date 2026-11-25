@@ -100,6 +100,8 @@ def run_command(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 1
+    if not postings:
+        print("warning: postings.jsonl has no postings", file=sys.stderr)
     failed = result.report["failed"]
     assert isinstance(failed, list)
     print(f"postings read: {len(postings)}")

@@ -1,5 +1,7 @@
 # postings-pipeline
 
+postings-pipeline turns raw job posting text into clean, deduplicated, structured records and measures how well a local language model and a plain regex baseline extract the fields. It writes a seeded set of synthetic postings with the true field values and an answer key, cleans and deduplicates them, flags stale postings and exports the kept postings. The run command extracts with the regex baseline or with saved replies of two local models when it is given `--extract`.
+
 Why: extraction scores on a model alone say little, so every model number sits next to a regex baseline and a held-out template family.
 
 ## Numbers
@@ -30,8 +32,6 @@ Seed 1, 500 synthetic postings, rebuilt by `python scripts/reproduce_readme.py -
 
 Status: the schema, validator, generator, dedup, export, extraction (regex baseline, Ollama and replayed replies), the adapters and fetch command, the demo page and the reproduce check are built. The design is in docs/spec.md.
 
-postings-pipeline turns raw job posting text into clean, deduplicated, structured records and measures how well a local language model and a plain regex baseline extract the fields. It writes a seeded set of synthetic postings with the true field values and an answer key, cleans and deduplicates them, flags stale postings and exports the kept postings. The run command extracts with the regex baseline or with saved replies of two local models when it is given `--extract`.
-
 Demo: [docs/demo/index.html](docs/demo/index.html) (open it from the file system; the two screenshots in `docs/screenshots/` show the page at 1366 and 390 pixel widths).
 
 ## Check it
@@ -47,21 +47,19 @@ More commands (record replies, benchmark, fixtures, demo build, dedup scoring, f
 
 ## Limits
 
-- The fetch command has not been run against the live Greenhouse, Lever or Ashby APIs. The readers are checked only on hand-written fixtures.
+- The fetch command has not been run against the live Greenhouse, Lever or Ashby APIs. The readers are checked only on hand-written fixtures. No live API reply is covered by a test.
 - The records come from templates and word lists written by hand. They say nothing about real postings.
 - The validator checks the schema in [schemas/posting.schema.json](schemas/posting.schema.json) and two salary rules. It does not check that a company or a place exists.
-- With `--extract regex`, postings of family H fail the schema check (the baseline finds no work mode), so they are listed in `report.json` and not exported.
-- The Lever reader takes the posted date from `createdAt`, which the Lever README field table does not list, so a live Lever run is not checked against the docs. Live replies are not covered by any test.
+- The regex baseline matches family A phrasings only. On family H it finds no field by design, and its default currency `USD` is the only value it returns there. `python scripts/eval.py DIR` prints both tables. With `--extract regex`, postings of family H and fetched postings find no work mode, fail the schema check, and are listed in `report.json` and not exported.
+- The Lever reader takes the posted date from `createdAt`, which the Lever README field table does not list, so a live Lever run is not checked against the docs.
 - The Greenhouse reader takes the posted date from `updated_at`, which moves on every edit, so on real data the stale and repost rules see edited postings as new.
 - One bad posting rejects the whole batch. This is strict by design: nothing is written when any posting fails the reader.
 - Lever paging is tested only with a fake fetcher. A Lever board with 5,000 postings or more fails with an error.
-- The regex baseline matches family A phrasings, so on fetched postings it finds no work mode and the run command lists them in `report.json` as failed.
 - Model rows of the benchmark replay saved replies. They do not time a live model.
 - Dedup blocks on company and title, so a near duplicate with changed company or title text is missed. The generator plants such cases and the scoring script reports recall with and without them.
-- The regex baseline matches family A phrasings only. On family H it finds no field by design, and its default currency `USD` is the only value it returns there. `python scripts/eval.py DIR` prints both tables.
 - Stale uses the posted date only. It does not know whether a posting is still open.
 - Generated names can match a real business by chance.
-- Text is decoded until it stops changing: entities are unescaped again and again, so a text that really shows `&amp;lt;` is read as `<`. This keeps the clean text stable when it is cleaned twice.
+- Text is decoded until it stops changing, at most 10 passes: entities are unescaped again and again, so a text that really shows `&amp;lt;` is read as `<`. Nesting deeper than 10 levels is left partly decoded. Characters of Unicode category Cf, such as the zero width space, are removed.
 - A letter right after `<` starts a tag, so "a<b and c>d" loses the text between the signs. HTML comments, doctype and xml declarations are no longer stripped.
 - Only Python 3.12 on one machine is tested.
 

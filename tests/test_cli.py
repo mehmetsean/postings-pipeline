@@ -114,6 +114,20 @@ def test_bad_input_is_a_clean_error(
     assert not (tmp_path / "out").exists()
 
 
+def test_empty_postings_file_warns_and_exits_zero(
+    data_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "in"
+    source.mkdir()
+    for item in data_dir.iterdir():
+        (source / item.name).write_bytes(item.read_bytes())
+    (source / "postings.jsonl").write_text("", encoding="utf-8")
+    assert run(source, tmp_path / "out") == 0
+    captured = capsys.readouterr()
+    assert captured.err == "warning: postings.jsonl has no postings\n"
+    assert "postings read: 0\n" in captured.out
+
+
 def test_same_folder_for_in_and_out_is_refused(
     data_dir: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
