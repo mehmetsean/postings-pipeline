@@ -1,0 +1,26 @@
+VENV ?= $(if $(TZ_SCRATCH),$(TZ_SCRATCH)/venv-postings-pipeline,.venv)
+BIN = $(VENV)/bin
+
+.PHONY: setup lint types text test data all
+
+setup:
+	uv venv --clear --python 3.12 $(VENV)
+	uv pip install --python $(BIN)/python -e ".[dev]"
+
+lint:
+	$(BIN)/ruff check .
+	$(BIN)/ruff format --check .
+
+types:
+	$(BIN)/mypy --strict src
+
+text:
+	$(BIN)/python -m postings_pipeline.textcheck
+
+test:
+	$(BIN)/pytest
+
+data:
+	$(BIN)/python -m postings_pipeline.generate --seed 1 --n 500 --out $(OUT)
+
+all: lint types text test
