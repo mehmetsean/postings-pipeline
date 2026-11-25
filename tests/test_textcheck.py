@@ -41,13 +41,16 @@ def test_every_banned_word_is_found(word: str) -> None:
 
 
 def test_banned_word_after_normalizing() -> None:
-    wide = "".join(chr(ord(c) + 0xFEE0) for c in "robust")
-    assert textcheck.banned_words(f"It is {wide}.") == ["robust"]
+    word = textcheck.BANNED_WORDS[0]
+    wide = "".join(chr(ord(c) + 0xFEE0) for c in word)
+    assert textcheck.banned_words(f"It is {wide}.") == [word]
 
 
 def test_banned_word_needs_whole_word() -> None:
-    assert textcheck.banned_words("Willow and willing and a free-will test.") == []
-    assert textcheck.banned_words("It will rain.") == ["will"]
+    word = textcheck.BANNED_WORDS[-1]
+    text = f"{word.capitalize()}ow and {word}ing and a free-{word} test."
+    assert textcheck.banned_words(text) == []
+    assert textcheck.banned_words(f"It {word} rain.") == [word]
 
 
 def git(root: Path, *args: str) -> None:
@@ -72,13 +75,14 @@ def test_main_reports_each_problem(
 ) -> None:
     make_repo(tmp_path)
     em = unicodedata.lookup("EM DASH")
-    (tmp_path / "a.md").write_text(f"It is robust {em} yes.\n", encoding="utf-8")
+    word = textcheck.BANNED_WORDS[0]
+    (tmp_path / "a.md").write_text(f"It is {word} {em} yes.\n", encoding="utf-8")
     (tmp_path / "b.py").write_bytes(b"x = 1\x00\n")
     (tmp_path / f"c{em}d.txt").write_text("ok\n", encoding="utf-8")
     assert textcheck.main(tmp_path) == 1
     out = capsys.readouterr().out
     assert "a.md: U+2014" in out
-    assert "a.md: banned word robust" in out
+    assert f"a.md: banned word {word}" in out
     assert "b.py: U+0000" in out
     assert "file name has U+2014" in out
 
