@@ -13,3 +13,5 @@ Runtime dependencies: jsonschema (pinned 4.26.0), httpx (pinned 0.28.1) and rfc3
 - types-jsonschema: Apache-2.0
 
 hatchling is the build backend and is not installed in the check environment. Its license is MIT. Check: `gh api repos/pypa/hatch/license --jq .license.spdx_id`.
+
+Models: `qwen3:8b` and `llama3.2:3b` run in a local Ollama and are not part of this repository. Each keeps its own license (check: `ollama show qwen3:8b --license` prints the Apache License 2.0, `ollama show llama3.2:3b --license` prints the Llama 3.2 Community License Agreement). The saved replies in `data/replies.jsonl` are model output. Built with Llama: the `llama3.2:3b` replies come from a model under the Llama 3.2 Community License. Ollama is a separate program and is not installed by this package.

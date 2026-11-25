@@ -1,6 +1,6 @@
 # Data
 
-All data in this repo is synthetic. No data files are committed: the generator writes them into a folder you choose. Word lists and templates are written by hand in `src/postings_pipeline/words.py` and `src/postings_pipeline/templates.py`. No real posting text is used. Company names are invented, and generated names can match a real business by chance. Location names are real public place names with no link to any employer.
+All data in this repo is synthetic. The only committed data file is `data/replies.jsonl` (see below). The generator writes the posting files into a folder you choose. Word lists and templates are written by hand in `src/postings_pipeline/words.py` and `src/postings_pipeline/templates.py`. No real posting text is used. Company names are invented, and generated names can match a real business by chance. Location names are real public place names with no link to any employer.
 
 License: all rights reserved, same as the rest of the repository. Every folder the generator writes holds a `NOTICE.txt` with the same notice.
 
@@ -37,3 +37,13 @@ Checks: `tests/test_generate.py` derives every count from `plan.json` and compar
 - `NOTICE.txt`.
 
 The values of remote_policy, seniority, salary, currency, skills and years_experience come from `labels.jsonl` in this step, not from extraction. Checks: `tests/test_pipeline.py` and `tests/test_cli.py` compare the report with counts derived from `plan.json`.
+
+## data/replies.jsonl
+
+The saved replies of two local models for the seed 1 run of 500 postings (synthetic data), one line per model attempt in call order. Fields: model, prompt_version, posting_id, attempt (1 to 3), prompt_sha256 and reply. `data/NOTICE.txt` carries the same notice as the other data folders. Model tags, digests, the Ollama version and the measured numbers are in [docs/benchmark.md](docs/benchmark.md).
+
+The replies are text written by third-party models. Those models keep their own licenses, and the repository license does not cover them. Check: `ollama show qwen3:8b --license` and `ollama show llama3.2:3b --license`. Built with Llama: the `llama3.2:3b` replies come from a model under the Llama 3.2 Community License.
+
+Make the file again: `python scripts/record_replies.py DIR --model llama3.2:3b --model qwen3:8b`, with DIR from `make data OUT=DIR` and Ollama running on localhost. Replies can differ between runs and machines, so a new file can give other numbers.
+
+Checks: `tests/test_saved_replies.py` reads the committed file. It checks that every first prompt hash matches the prompt built from the posting text of the seed 1 run, that attempts are numbered in order, that each model has replies for all 500 postings, and that the numbers in docs/benchmark.md equal what `scripts/eval.py` prints for the file.
