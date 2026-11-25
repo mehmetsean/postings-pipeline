@@ -96,7 +96,9 @@ def png_pixels_problem(
         return "png: bad zlib data"
     if len(out) != total:
         return "png: wrong decompressed size"
-    if not inflater.eof or inflater.unconsumed_tail or inflater.unused_data:
+    if not inflater.eof:
+        return "png: cut zlib stream"
+    if inflater.unused_data:
         return "png: bytes after zlib stream"
     pos = 0
     for size, count in rows:
