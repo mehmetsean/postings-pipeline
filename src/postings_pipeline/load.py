@@ -104,3 +104,24 @@ def load_as_of(folder: Path) -> date:
     if not isinstance(plan, dict) or "as_of" not in plan:
         raise LoadError(f"{path.name}: missing key as_of")
     return check_date(plan["as_of"], path.name, "as_of")
+
+
+def load_families(folder: Path) -> dict[str, str]:
+    path = folder / "plan.json"
+    plan = parse(read_text(path), path.name)
+    if not isinstance(plan, dict) or not isinstance(plan.get("postings"), list):
+        raise LoadError(f"{path.name}: missing key postings")
+    found: dict[str, str] = {}
+    for number, entry in enumerate(plan["postings"], start=1):
+        where = f"{path.name}: postings entry {number}"
+        if not isinstance(entry, dict):
+            raise LoadError(f"{where}: not a JSON object")
+        ident, family = entry.get("id"), entry.get("family")
+        if not isinstance(ident, str):
+            raise LoadError(f"{where}: id is not text")
+        if family not in ("A", "H"):
+            raise LoadError(f"{where}: family is not A or H")
+        if ident in found:
+            raise LoadError(f"{where}: duplicate id {short(ident)}")
+        found[ident] = family
+    return found

@@ -11,6 +11,7 @@ from postings_pipeline import generate
 from postings_pipeline.load import (
     LoadError,
     load_as_of,
+    load_families,
     load_labels,
     load_postings,
 )
@@ -154,6 +155,14 @@ def test_plan_errors(tmp_path: Path) -> None:
     fails(lambda: load_as_of(tmp_path), "plan.json: duplicate key as_of")
 
 
+def load_plan(folder: Path) -> None:
+    for loader in (load_families, load_as_of):
+        try:
+            loader(folder)
+        except LoadError:
+            pass
+
+
 def only_load_errors(name: str, data: bytes) -> None:
     with tempfile.TemporaryDirectory() as raw:
         folder = Path(raw)
@@ -161,7 +170,7 @@ def only_load_errors(name: str, data: bytes) -> None:
         loaders = {
             "postings.jsonl": load_postings,
             "labels.jsonl": load_labels,
-            "plan.json": load_as_of,
+            "plan.json": load_plan,
         }
         try:
             loaders[name](folder)
@@ -185,3 +194,33 @@ JSON_PIECES = st.lists(
 def test_loaders_only_raise_load_error_on_json_like_text(text: str) -> None:
     for name in ("postings.jsonl", "labels.jsonl", "plan.json"):
         only_load_errors(name, text.encode("utf-8"))
+
+
+def test_families_load_from_real_output(tmp_path: Path) -> None:
+    generate.write_dataset(tmp_path, generate.EVAL_SEED, generate.EVAL_SIZE)
+    families = load_families(tmp_path)
+    assert len(families) == 500
+    assert set(families.values()) == {"A", "H"}
+
+
+def test_family_errors(tmp_path: Path) -> None:
+    fails(lambda: load_families(tmp_path), "plan.json: cannot read file")
+    put(tmp_path, "plan.json", "{oops")
+    fails(lambda: load_families(tmp_path), "plan.json: not valid JSON")
+    for text in ("[]", '{"as_of": "2026-06-30"}', '{"postings": 3}'):
+        put(tmp_path, "plan.json", text)
+        fails(lambda: load_families(tmp_path), "plan.json: missing key postings")
+    where = "plan.json: postings entry 1"
+    cases = {
+        '{"postings": [5]}': f"{where}: not a JSON object",
+        '{"postings": [{"family": "A"}]}': f"{where}: id is not text",
+        '{"postings": [{"id": 3, "family": "A"}]}': f"{where}: id is not text",
+        '{"postings": [{"id": "x"}]}': f"{where}: family is not A or H",
+        '{"postings": [{"id": "x", "family": "B"}]}': f"{where}: family is not A or H",
+        '{"postings": [{"id": "x", "family": "A"}, {"id": "x", "family": "H"}]}': (
+            "plan.json: postings entry 2: duplicate id x"
+        ),
+    }
+    for text, message in cases.items():
+        put(tmp_path, "plan.json", text)
+        fails(lambda: load_families(tmp_path), message)
