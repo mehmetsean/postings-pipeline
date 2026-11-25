@@ -5,3 +5,5 @@
 - Scaffold: pinned stack, license fields, Makefile, CI workflow, text check.
 - Posting schema, validator with two extra rules, NOTICE.txt writer.
 - Seeded generator with two template families, labels and a plan file.
+- Normalizer, dedup with repost and stale rules, dedup scoring and threshold tuning.
+- Loader, bulk and static export, report.json and the postings-pipeline command.

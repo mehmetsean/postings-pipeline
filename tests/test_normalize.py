@@ -1,0 +1,112 @@
+from datetime import date
+
+from hypothesis import given
+from hypothesis import strategies as st
+
+from postings_pipeline.normalize import (
+    LOCATION_TABLE,
+    clean_company,
+    clean_location,
+    clean_text,
+    normalize,
+)
+from postings_pipeline.words import LOCATIONS
+
+MARKUP = st.text(alphabet=list("&;<>#amplgtx0123456789 /bp"), max_size=40)
+ANY_TEXT = st.one_of(st.text(max_size=60), MARKUP)
+
+
+def test_whitespace_is_collapsed_and_trimmed() -> None:
+    assert clean_text("  Hello \n\t World  ") == "Hello World"
+
+
+def test_nfkc_folds_ligatures_and_wide_letters() -> None:
+    assert clean_text("ﬁne ＡＢ") == "fine AB"
+
+
+def test_tags_are_removed() -> None:
+    assert clean_text("<p>Hi <b>there</b></p>") == "Hi there"
+
+
+def test_entities_are_decoded() -> None:
+    assert clean_text("R&amp;D&nbsp;team &lt;3") == "R&D team <3"
+
+
+def test_entity_that_decodes_to_a_tag_is_removed() -> None:
+    assert clean_text("a &lt;b&gt;bold&lt;/b&gt; c") == "a bold c"
+
+
+def test_double_escaped_markup_is_removed() -> None:
+    assert clean_text("&amp;lt;b&amp;gt;x") == "x"
+
+
+def test_company_suffixes_are_trimmed() -> None:
+    assert clean_company("Alder Works, Inc.") == "Alder Works"
+    assert clean_company("Alder Works LLC") == "Alder Works"
+    assert clean_company("Acme Co., Ltd.") == "Acme"
+
+
+def test_company_words_that_are_not_suffixes_stay() -> None:
+    assert clean_company("Alder Works Group") == "Alder Works Group"
+    assert clean_company("Alder Works Global") == "Alder Works Global"
+    assert clean_company("Incline Works") == "Incline Works"
+
+
+def test_company_that_is_only_a_suffix_stays() -> None:
+    assert clean_company("Inc") == "Inc"
+    assert clean_company(",Inc") == ",Inc"
+
+
+def test_location_table_rewrites_spellings() -> None:
+    assert clean_location("NYC") == "New York, NY"
+    assert clean_location(" austin, Texas ") == "Austin, TX"
+
+
+def test_location_table_is_lowercase_and_stable() -> None:
+    assert LOCATION_TABLE
+    for key, value in LOCATION_TABLE.items():
+        assert key == key.lower()
+        assert clean_location(value) == value
+
+
+def test_generator_locations_are_unchanged() -> None:
+    for place in LOCATIONS:
+        assert clean_location(place) == place
+
+
+def test_normalize_builds_clean_fields_and_comparison_copy() -> None:
+    raw: dict[str, object] = {
+        "id": "synthetic-000001",
+        "title": " Billing  Analyst ",
+        "company": "Alder Works, Inc.",
+        "location": "SF",
+        "posted_date": "2026-06-01",
+        "description": "<p>Join  Us &amp; Grow</p>",
+    }
+    result = normalize(raw)
+    assert result.id == "synthetic-000001"
+    assert result.title == "Billing Analyst"
+    assert result.company == "Alder Works"
+    assert result.location == "San Francisco, CA"
+    assert result.posted_date == date(2026, 6, 1)
+    assert result.description == "Join Us & Grow"
+    assert result.block == "alder works\nbilling analyst"
+    assert result.text == "join us & grow"
+
+
+@given(ANY_TEXT)
+def test_clean_text_is_idempotent_and_never_raises(text: str) -> None:
+    once = clean_text(text)
+    assert clean_text(once) == once
+
+
+@given(ANY_TEXT)
+def test_clean_company_is_idempotent(text: str) -> None:
+    once = clean_company(text)
+    assert clean_company(once) == once
+
+
+@given(ANY_TEXT)
+def test_clean_location_is_idempotent(text: str) -> None:
+    once = clean_location(text)
+    assert clean_location(once) == once

@@ -6,6 +6,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from postings_pipeline import templates
+from postings_pipeline.config import STALE_LIMIT_DAYS
 from postings_pipeline.notice import write_notice
 from postings_pipeline.words import (
     BOILERPLATE,
@@ -25,7 +26,6 @@ TUNING_SEED = 2
 DEFAULT_AS_OF = date(2026, 6, 30)
 EARLIEST_AS_OF = date(1900, 1, 1)
 MIN_POSTINGS = 20
-STALE_LIMIT_DAYS = 60
 MAX_STALE_AGE = 180
 LEVELS = ("intern", "junior", "mid", "senior", "staff", "lead")
 POLICIES = ("onsite", "hybrid", "remote")
