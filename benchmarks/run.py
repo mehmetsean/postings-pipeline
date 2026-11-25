@@ -314,8 +314,10 @@ def report(
         f"Block size b at {n} postings: largest {big['largest_block']}, "
         f"average {average:.2f} ({big['blocks']} blocks)"
     )
-    gap = f"{blocked['linked']} of {pairs['linked']}"
-    out.append(f"Near duplicate gap on the sample: blocking links {gap} postings")
+    out.append(
+        "Near duplicate gap on the sample, postings joined to an earlier posting: "
+        f"blocking {blocked['linked']}, all pairs {pairs['linked']}"
+    )
     out.append("")
     out.append("| Method | Postings | Seconds | Postings per second | Peak MB |")
     out.append("| --- | --- | --- | --- | --- |")
