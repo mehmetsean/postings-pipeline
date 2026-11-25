@@ -36,7 +36,7 @@ Checks: `tests/test_generate.py` derives every count from `plan.json` and compar
 - `report.json`: outcome counts and the postings that were left out with a reason.
 - `NOTICE.txt`.
 
-The values of remote_policy, seniority, salary, currency, skills and years_experience come from `labels.jsonl` in this step, not from extraction. Checks: `tests/test_pipeline.py` and `tests/test_cli.py` compare the report with counts derived from `plan.json`.
+The values of remote_policy, seniority, salary, currency, skills and years_experience come from `labels.jsonl` unless the run command gets `--extract`; then they come from the regex baseline or from the saved replies. Checks: `tests/test_pipeline.py` and `tests/test_cli.py` compare the report with counts derived from `plan.json`.
 
 ## data/replies.jsonl
 
