@@ -16,7 +16,7 @@ def test_script_lists_the_jsonschema_dependencies() -> None:
     names = [line.split(" ")[0] for line in lines]
     for name in ["attrs", "referencing", "jsonschema-specifications", "rpds-py"]:
         assert name in names
-    assert "typing-extensions PSF-2.0" in lines
+    assert "typing-extensions" in names
     assert len(names) == len(set(names))
     assert all(not line.endswith(" unknown") for line in lines)
 

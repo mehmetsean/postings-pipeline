@@ -62,6 +62,7 @@ More commands (record replies, benchmark, fixtures, demo build, dedup scoring, f
 - Stale uses the posted date only. It does not know whether a posting is still open.
 - Generated names can match a real business by chance.
 - Text is decoded until it stops changing: entities are unescaped again and again, so a text that really shows `&amp;lt;` is read as `<`. This keeps the clean text stable when it is cleaned twice.
+- A letter right after `<` starts a tag, so "a<b and c>d" loses the text between the signs. HTML comments, doctype and xml declarations are no longer stripped.
 - Only Python 3.12 on one machine is tested.
 
 All data in the repo is synthetic. Data from the `fetch` command is not, and stays outside the repo. See [DATA.md](DATA.md).

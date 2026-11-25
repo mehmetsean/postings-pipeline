@@ -12,7 +12,7 @@ Extract in the run command: `postings-pipeline run --in DIR --out OUT_DIR --extr
 
 ## Run the benchmark
 
-Run the benchmark (slow, the all pairs row is the longest): `python benchmarks/run.py --scratch DIR`, with DIR outside the repo and the temp folder. The table and the machine line are in [docs/benchmark.md](docs/benchmark.md).
+Run the benchmark (slow, the all pairs row is the longest): `python benchmarks/run.py --scratch DIR`, with DIR outside the repo and the temp folder. The table and the machine line are in [docs/benchmark.md](benchmark.md).
 
 ## Read the fixtures
 
@@ -20,7 +20,7 @@ Read the fixtures: `pytest tests/test_adapters.py --no-cov`. The three files in 
 
 ## Fetch postings by hand: fetch rules
 
-Fetch postings by hand (not run by tests or CI): `postings-pipeline fetch --source greenhouse --board example-board --company "COMPANY NAME" --out DIR`, with `--source` one of greenhouse, lever or ashby, `example-board` replaced by a real board token, and DIR outside the repo. It sends at most one request per second, refuses a blank company, refuses a DIR that resolves inside the repo and writes only `DIR/postings.jsonl`. The repo check uses two roots: the folder this package was installed from (right for an editable install) and the top folder of the git repo in the current directory, from `git rev-parse --show-toplevel`. A DIR inside either one is refused. The check compares real folders, so a different spelling of the path (upper or lower case on macOS) or a symlink is caught. It runs once before the fetch, so a link made while the fetch runs is not covered. Then run `postings-pipeline run --in DIR --out OUT_DIR --extract regex --as-of YYYY-MM-DD`. The terms notes for each API are in [DATA.md](DATA.md). Fetched text belongs to its owners and stays out of git.
+Fetch postings by hand (not run by tests or CI): `postings-pipeline fetch --source greenhouse --board example-board --company "COMPANY NAME" --out DIR`, with `--source` one of greenhouse, lever or ashby, `example-board` replaced by a real board token, and DIR outside the repo. It sends at most one request per second, refuses a blank company, refuses a DIR that resolves inside the repo and writes only `DIR/postings.jsonl`. The repo check uses two roots: the folder this package was installed from (right for an editable install) and the top folder of the git repo in the current directory, from `git rev-parse --show-toplevel`. A DIR inside either one is refused. The check compares real folders, so a different spelling of the path (upper or lower case on macOS) or a symlink is caught. It runs once before the fetch, so a link made while the fetch runs is not covered. Then run `postings-pipeline run --in DIR --out OUT_DIR --extract regex --as-of YYYY-MM-DD`. The terms notes for each API are in [DATA.md](../DATA.md). Fetched text belongs to its owners and stays out of git.
 
 ## Build the demo page
 

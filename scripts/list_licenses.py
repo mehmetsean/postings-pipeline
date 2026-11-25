@@ -48,5 +48,8 @@ def all_names() -> list[str]:
 
 if __name__ == "__main__":
     for name in all_names():
-        info = metadata(name)
+        try:
+            info = metadata(name)
+        except PackageNotFoundError:
+            continue
         print(name, info.get("License-Expression") or info.get("License") or "unknown")
