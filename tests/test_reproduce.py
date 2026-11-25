@@ -145,6 +145,51 @@ def test_check_fails_on_a_missing_readme(
     assert "error:" in capsys.readouterr().err
 
 
+def missing_message(path: Path) -> str:
+    return f"error: {path} not found, run from a repo checkout or pass the path\n"
+
+
+def test_missing_default_readme_gives_a_clear_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(reproduce, "ROOT", tmp_path)
+    assert reproduce.main(["--check"]) == 1
+    assert capsys.readouterr().err == missing_message(tmp_path / "README.md")
+
+
+def test_missing_default_replies_gives_a_clear_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(reproduce, "ROOT", tmp_path)
+    (tmp_path / "README.md").write_text("x", encoding="utf-8")
+    assert reproduce.main(["--check"]) == 1
+    assert capsys.readouterr().err == missing_message(
+        tmp_path / "data" / "replies.jsonl"
+    )
+    assert reproduce.main([]) == 1
+    assert capsys.readouterr().err == missing_message(
+        tmp_path / "data" / "replies.jsonl"
+    )
+
+
+def test_missing_default_benchmark_gives_a_clear_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(reproduce, "ROOT", tmp_path)
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "replies.jsonl").write_text("", encoding="utf-8")
+    assert reproduce.main([]) == 1
+    assert capsys.readouterr().err == missing_message(
+        tmp_path / "docs" / "benchmark.md"
+    )
+
+
 def test_print_mode_writes_the_block(capsys: pytest.CaptureFixture[str]) -> None:
     assert reproduce.main([]) == 0
     out = capsys.readouterr().out
