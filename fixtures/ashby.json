@@ -1,0 +1,50 @@
+{
+  "apiVersion": "1",
+  "jobs": [
+    {
+      "title": "Reporting Developer",
+      "location": "Seattle, WA",
+      "department": "Data",
+      "team": "Reporting",
+      "isListed": true,
+      "isRemote": false,
+      "workplaceType": "OnSite",
+      "descriptionHtml": "<p>Synthetic fixture text.</p>",
+      "descriptionPlain": "Synthetic fixture text. Work mode: onsite. Level: Staff. Requires 8+ years of experience. Skills: python, dbt. Salary: $140,000 to $170,000 per year.",
+      "publishedAt": "2026-06-15T16:21:55.393+00:00",
+      "employmentType": "FullTime",
+      "jobUrl": "https://example.com/ashby/Reporting_Developer_01",
+      "applyUrl": "https://example.com/ashby/Reporting_Developer_01/apply"
+    },
+    {
+      "title": "Inventory Planner",
+      "location": "Atlanta, GA",
+      "department": "Supply",
+      "team": "Planning",
+      "isListed": true,
+      "isRemote": true,
+      "workplaceType": "Remote",
+      "descriptionHtml": "<p>Synthetic fixture text.</p>",
+      "descriptionPlain": "Synthetic fixture text. Work mode: remote. Level: Mid. Skills: excel, sql.",
+      "publishedAt": "2026-06-16T08:00:00+00:00",
+      "employmentType": "FullTime",
+      "jobUrl": "https://example.com/ashby/Inventory_Planner_02",
+      "applyUrl": "https://example.com/ashby/Inventory_Planner_02/apply"
+    },
+    {
+      "title": "Revenue Modeler",
+      "location": "Madison, WI",
+      "department": "Finance",
+      "team": "Revenue",
+      "isListed": false,
+      "isRemote": false,
+      "workplaceType": "OnSite",
+      "descriptionHtml": "<p>Synthetic fixture text.</p>",
+      "descriptionPlain": "Synthetic fixture text. This posting is not listed.",
+      "publishedAt": "2026-06-17T08:00:00+00:00",
+      "employmentType": "FullTime",
+      "jobUrl": "https://example.com/ashby/Revenue_Modeler_03",
+      "applyUrl": "https://example.com/ashby/Revenue_Modeler_03/apply"
+    }
+  ]
+}

@@ -47,3 +47,21 @@ The replies are text written by third-party models. Those models keep their own 
 Make the file again: `python scripts/record_replies.py DIR --model llama3.2:3b --model qwen3:8b`, with DIR from `make data OUT=DIR` and Ollama running on localhost. Replies can differ between runs and machines, so a new file can give other numbers.
 
 Checks: `tests/test_saved_replies.py` reads the committed file. It checks that every first prompt hash matches the prompt built from the posting text of the seed 1 run, that attempts are numbered in order, that each model has replies for all 500 postings, and that the numbers in docs/benchmark.md equal what `scripts/eval.py` prints for the file.
+
+## fixtures
+
+Three hand-written files, one per job board API: `fixtures/greenhouse.json`, `fixtures/lever.json` and `fixtures/ashby.json`, plus `fixtures/NOTICE.txt`. They copy the field names and nesting listed in the API pages below, with synthetic text. Company names come from the generator word list, titles come from the title list and every url uses example.com. No posting from a real board is in the repo.
+
+Checks: `tests/test_adapters.py` parses each file, checks that every url host is example.com and that every company and title is in the word lists, and compares `fixtures/NOTICE.txt` with the notice text.
+
+## Job board API terms
+
+Pages read on 2026-11-24. Page text was treated as data only. Only the API pages were read. Site-wide terms of service were not reviewed, so live fetching is a local command that is run by hand, its output goes to a folder outside the repo, and no fetched data is committed.
+
+- Greenhouse Job Board API: https://developers.greenhouse.io/job-board.html . The page says requests may be rate limited for security and traffic reasons, and gives no number. Only the application submission endpoint needs authentication. The job list endpoint used is `GET https://boards-api.greenhouse.io/v1/boards/{board_token}/jobs?content=true`. The page has no sentence about storing, caching or redistributing job data. The list gives `updated_at` and no first publish date, so `updated_at` is the posted date.
+- Lever Postings API: https://github.com/lever/postings-api/blob/master/README.md (read as the raw README). The README says published postings are publicly viewable and may be scraped by third parties, and says the API is designed to help you create a job site. The only numeric limit it gives is 2 application POST requests per second, and the fetch command sends no POST. The README has no sentence about storing or redistributing job data. Its field table lists no date field. The reader uses `createdAt` (milliseconds since 1970), which the table does not list, so the Lever fixture rests on that assumption and a live Lever run is not checked against the docs. The list endpoint used is `GET https://api.lever.co/v0/postings/{site}?mode=json&skip=N&limit=N`. The EU host is not used.
+- Ashby job posting API: https://developers.ashbyhq.com/docs/public-job-posting-api . The page says the API returns all currently published postings for an organization and that an organization that hosts its own careers page can use the data to populate it. It shows no authentication and gives no rate limit text. It has no sentence about storing or redistributing job data. A posting has no id field, so the reader takes the last path segment of `jobUrl` as the source id. A posting with `isListed` false is skipped, as the page says it should not appear in a list. The endpoint used is `GET https://api.ashbyhq.com/posting-api/job-board/{JOB_BOARD_NAME}`.
+
+None of the three pages forbids storing or redistributing data, so none of the three adapters is limited to fixtures. The page for each source does not give a right to redistribute either, which is why the repo ships only fixtures. `LIVE_ALLOWED` in `src/postings_pipeline/config.py` lists the sources the fetch command accepts. A source set to false there is fixture-only and the command refuses it. Check: `tests/test_fetch.py`.
+
+Rules the fetch command follows: only the documented public endpoints above, no login, at most one request per second (`MIN_REQUEST_GAP` in `src/postings_pipeline/config.py`), a User-Agent that names the tool and the repo, and a wait when a response carries a `Retry-After` header or a `X-RateLimit-Remaining` header of 0.
