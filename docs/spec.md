@@ -1,0 +1,191 @@
+# postings-pipeline spec (v0.1)
+
+Status: step 1 of 8 in the build order is built: the schema, the validator, the NOTICE.txt writer, the generator with its tests, the Makefile and the CI workflow. Every sentence about the other steps describes planned behavior or a planned result.
+
+## Problem
+
+postings-pipeline is planned to be one small, tested Python pipeline that turns raw job posting text into clean, deduplicated, structured records, and that measures how well a local language model and a plain regex baseline extract the fields. It is for learning and portfolio use. Check: `make all` is planned to end with a pass count, and `scripts/reproduce_readme.py --check` is planned to rebuild every number quoted in the README.
+
+It is planned to do six jobs on seeded synthetic postings: normalize text, find exact duplicates, near duplicates and reposts, flag stale postings, extract fields, and export the result for a search app. The generator is planned to write the true labels too, so precision and recall are measured, not guessed.
+
+## User and reader
+
+- Reader: an engineer who reads the README, runs the demo and skims the tests in two minutes.
+- User: a person who wants to see an LLM extraction step with a cache, a baseline and an evaluation script, on a laptop with no account and no network.
+- Not the user: anyone who needs live postings, a hosted service, or a tool that makes hiring decisions.
+
+## MVP scope (v0.1)
+
+- Stack: Python 3.12 via uv, plain dataclasses, jsonschema, pytest, hypothesis, ruff and mypy strict on `src/`, in a small `src/` layout. httpx and a CLI named `postings-pipeline` are planned for later steps.
+- Schema: `schemas/posting.schema.json` in this repo is the canonical copy (fields: id, title, company, location, remote_policy, seniority, salary_min, salary_max, currency, skills, years_experience, posted_date, source, url, description). Its SHA-256 is recorded in DATA.md. A test compares the parsed schema (keys, types, enums, required list, nullability) with a hand-written expected structure and checks the recorded hash. Any drift check against the search app copy belongs to the search app repo, not here.
+- Validation: the validator uses jsonschema with a FormatChecker for date and uri, plus two extra rules the schema cannot hold: salary_min is at most salary_max, and salary_min and salary_max are both null or both set. Each rule has a test.
+- Raw records: id, title, company, location, posted_date, source, url and description, as a job board API gives them. Extraction is planned to fill remote_policy, seniority, salary_min, salary_max, currency, skills and years_experience from the description.
+- Generator: a seeded function makes N synthetic postings from word lists and templates. It writes `postings.jsonl`, `labels.jsonl` (true field values) and `plan.json` (answer key for planted cases, plus the as-of date). Synthetic ids look like `synthetic-000001` and urls use `example.com`.
+  - One eval seed and size: seed 1 with N = 500 postings. The demo and the README use only this run. Dedup threshold tuning uses seed 2 with N = 500.
+  - Two template families. Family A is the set of phrasings used while writing the regex baseline and the prompt. Family H is a held-out set with different phrasings for salary, years, seniority and skills, planned to stay unread while the baseline and the prompt are written. Every posting carries its family in `plan.json`.
+  - Planted cases never overlap: exact duplicates, near duplicates (a few words changed, boilerplate added; some with changed title or company text, which land in another block and are marked "expected miss" in `plan.json`), reposts (same content, later posted_date, new id), stale postings (posted_date 61 or more days before the as-of date, no duplicate, at least one at exactly 61 days), one or more boundary postings at exactly 60 days (not stale, case `boundary_60`) and hard negatives (two postings with the same company and title but a different location and a different body, labeled "separate" in `plan.json`). Rates come from the plan.
+  - `plan.json` fields: `as_of`, and one entry per posting with `id`, `family` (A or H), `case` (background, exact_duplicate, near_duplicate, repost, stale, boundary_60, hard_negative), `original` (id of the posting it copies, the partner id for a hard negative, else null), `age_days` (as-of date minus posted_date), `expected_miss` (true only for a near duplicate with changed title or company text), `expected_outcome` (keep, exact duplicate, near duplicate or repost; keep for an expected miss and for both hard negatives) and `expected_stale` (true or false). Every count in a test or script is derived from these entries.
+  - Date rules: an exact or near duplicate copies the posted_date of its original. A repost has a posted_date later than its original and not after the as-of date. Every posting that is not a planted stale posting gets a posted_date 0 to 60 days before the as-of date, so only planted stale postings can be stale. The plan stores the as-of date and every test and script reads it from there.
+  - Word lists: 200 invented company names and 250 titles (product 50,000). Pairs are drawn without replacement for every non-copy posting, so each background, stale, boundary and exact-original posting has its own (company, title) pair. The two members of a hard negative couple share one pair, drawn once. Copies reuse the pair of their original; a near duplicate with changed title or company text adds a word from a separate change word list that is in neither list, so it cannot equal another pair. A run with more non-copy postings than the product fails with a clean error. The benchmark uses a repeat mode (pairs drawn with replacement) because 100,000 is above the product; uniqueness holds only up to the product, and `docs/benchmark.md` says block size b is small by design (an average of about 2 at 100,000 postings). The repeat mode is off by default.
+  - Generator tests (step 1): same seed gives the same bytes, every record validates, pairs of non-copy postings are unique apart from hard negative couples, the product of the list sizes is at least the largest eval size, the repeat mode is off by default, and `plan.json` has the fields above with ages that match the rules (non-stale postings 0 to 60, stale at least 61, at least one entry each at exactly 60 and exactly 61). The no-unplanted-links test needs the dedup rule and lives in step 2.
+- Normalize: the normalizer is planned to apply Unicode NFKC, strip HTML tags and entities, collapse whitespace, trim company suffixes such as "Inc", normalize location spellings from a small table, and make a lowercase comparison copy. The raw text is planned to stay in the raw file. The clean text (not the lowercase copy) is planned to be the description that is exported.
+- Dedup, repost and stale: one rule set, written below under Design choices, is planned to run on the full set every run. Stale is planned to be a flag on a kept posting, not an outcome of its own.
+- Extraction: a `Provider` interface with one method (`complete(prompt) -> str`) is planned. Two providers are planned: a local Ollama provider and a fake provider for tests. The prompt is planned to ask for JSON. The reply is planned to be parsed and checked against the schema rules. A bad reply is planned to be retried up to 2 times (at most 3 attempts). Each retry prompt is planned to be the first prompt plus the validation error of the previous attempt. After the third bad reply the posting is planned to be marked failed with a reason. A regex baseline is planned to extract the same fields. A SQLite cache keyed by the SHA-256 of (model name, prompt version, clean text) is planned to store the final outcome per key: the validated fields, or "failed after 3 attempts" with the reason. A warm rerun is planned to make zero model calls, failed postings included.
+- Ollama provider: the base URL is planned to be limited to `localhost` or `127.0.0.1`, with any other host refused (a test is planned). Planned models: `qwen3:8b` and `llama3.2:3b`. The request is planned to use the Ollama JSON format option and temperature 0. Any thinking output (a `<think>` block) is planned to be stripped before parsing. Tags and versions are planned to be recorded in docs/benchmark.md. A third provider, the replay provider, is planned to be built with a model name, to read the saved replies file and to answer `complete(prompt)` from it, so model results can rebuild with no Ollama.
+- Saved replies: `data/replies.jsonl` is planned to hold one line per attempt in call order, with fields model, prompt version, posting id, attempt number (1 to 3), prompt SHA-256 and reply. The replay provider is planned to look up the key (model, prompt SHA-256) and keep a call count per key, so the n-th call for that key returns the n-th saved reply. Two models with the same prompt are planned not to share replies. A missing entry is planned to be a clean error.
+- Export rules: every kept posting is planned to be extracted and exported, stale ones included. Exact duplicates and reposts and near duplicates are planned to be left out. A kept posting whose extraction failed, or whose record fails validation for any other reason (for example a title or description longer than the schema allows), is planned to be left out and listed in report.json with its id and reason. Text is planned never to be truncated to fit. When salary is null, currency is planned to be `USD`. Skills are planned to be lowercased, deduplicated and sorted. The export is planned to hold only schema fields; the stale flag and other pipeline data are planned to go to `report.json`.
+- Report: `report.json` is planned to hold only outcome counts (kept, exact duplicate, near duplicate, repost, stale among kept) and the failed postings with reasons. Run counters (model calls, cache hits, timings) are planned to go to stdout, never into report.json, so a rerun report is byte-equal.
+- Incremental runs: only extraction is planned to be incremental. A state file is planned to map posting id to content hash, and the cache (successes and failed outcomes) is planned to give zero model calls for unchanged text. Normalize, dedup and the stale flag are planned to rerun on the full set every time. For fixed input, fixed as-of date and a warm cache, a rerun is planned to give byte-equal export and report files and a stdout counter of zero model calls.
+- Adapters: Greenhouse, Lever and Ashby public job board readers are planned, to be tested on tiny hand-written fixtures with synthetic text. Ids are planned to be `<source>-<source id>` lowercased, cut to fit `^[a-z0-9-]{8,64}$`, with a hash suffix when cut (a test is planned). A live fetch command is planned, off in tests and CI. It is planned to require `--out`, to refuse any path that resolves inside the repo, and docs are planned to use placeholder board tokens such as `example-board`.
+- Export files: an Elasticsearch bulk NDJSON file and a static JSON file for a browser demo are planned. In the bulk file each action line is planned to be `{"index":{"_id":"<id>"}}` with no index name, followed by the document line. The static file is planned to be a top-level JSON array of schema records.
+- Notices: data files stay pure JSONL or JSON. A `NOTICE.txt` with the license text is written in the generator output folder. It is planned for the export, demo, saved replies and adapter fixtures folders (one per folder). The demo footer is planned to carry the notice.
+
+## Non-goals
+
+- No real posting text in the repo, the tests or the demo. Live fetches stay local and out of git.
+- No scraping of a site that has no documented public API or that forbids it. No login, no browser automation against job sites.
+- No search, ranking or user interface (a separate app owns that).
+- No training or fine-tuning, no hosted LLM calls in v0.1.
+- No claim about users, scale beyond the measured sizes, or accuracy on real postings.
+- No scoring of people, no resume matching, no hiring advice.
+- No outside code contributions.
+
+## Build order
+
+Eight steps with a rough size in lines of code and tests (data files not counted). Steps 1 and 2 give a walking skeleton that runs end to end on a small set.
+
+1. Scaffold and generator (built). Makefile (setup, lint, types, test, all), CI workflow, LICENSE, THIRD_PARTY_NOTICES.md, DATA.md with the schema hash, NOTICE.txt writer, schema, validator, generator with both template families, hard negatives, expected misses, boundary postings and the plan file, and the generator tests listed under Generator (determinism, validity, unique pairs, plan fields and ages).
+2. Normalize, dedup, dedup scoring, minimal export and CLI (about 950 lines, so three commits: normalize and dedup; scoring; export, report and CLI). Normalizer, dedup, repost rules and stale flag, the no-unplanted-links test (the rule on the full eval set links only pairs the plan lists, and no hard negative or background posting is linked), `scripts/eval_dedup.py` (precision with the hard negatives included, recall with and without expected misses, threshold tuning on seed 2, the tuned value stored as one config constant), bulk and static export using the generator labels as a stand-in for extraction, `report.json`, and the `postings-pipeline` CLI.
+3. Extraction core (about 750 lines). Provider interface, fake provider, reply check, retries with the error in the retry prompt, cache of final outcomes (including failed), regex baseline, `scripts/eval.py` printing family A and family H separately.
+4. Ollama provider and saved replies (about 400 lines). The provider, its host check, the replay provider (key: model and prompt hash), and every model attempt saved in order to a small committed JSONL file (fields as listed under Extraction) so model precision and recall can be rebuilt without Ollama.
+5. Incremental runs and benchmark (about 500 lines). State file, idempotent reruns, `benchmarks/run.py` on 100,000 synthetic postings.
+6. Source adapters (about 600 lines). Three readers on fixtures, the live fetch command, DATA.md terms notes.
+7. Demo page (about 500 lines). `make demo`, the static page, the Mermaid diagram, the browser check.
+8. README, `scripts/reproduce_readme.py` (fresh cache in a temp folder), two screenshots, final ADR text (about 400 lines).
+
+## Data flow
+
+1. The generator (or an adapter) writes raw postings as JSONL.
+2. The normalizer makes a clean text copy and a comparison key.
+3. Dedup gives each posting one outcome: keep, exact duplicate, near duplicate or repost. A kept posting also gets a stale flag.
+4. Extraction fills the fields of every kept posting, stale or not, cache first (the cache holds final outcomes, failed ones too).
+5. The exporter validates every record, writes the bulk file and the static JSON, and the report counts outcomes, stale flags and failed postings.
+
+```mermaid
+flowchart LR
+  G[Seeded generator or ATS adapter] --> N[Normalize]
+  N --> D[Dedup, repost, stale flag]
+  D --> X[Extract: regex or LLM provider]
+  C[(SQLite cache)] <--> X
+  X --> V[Validate]
+  V --> E[Bulk NDJSON and static JSON]
+  G --> L[labels.jsonl and plan.json]
+  L -.-> EV[eval and dedup scoring]
+  X -.-> EV
+```
+
+Planned modules: `generate` (built), `normalize`, `dedup`, `extract` (with `providers`, `cache`, `baseline`), `adapters`, `export`, `report`, `cli`. Each is planned to take plain dicts or small dataclasses and return the same. No module is planned to import the CLI. The pipeline is planned never to import the Ollama class directly (a test is planned).
+
+## Design choices and trade-offs
+
+Let n be the number of postings, L the words in a posting, b the size of the largest block, k the number of MinHash functions.
+
+- Near duplicate search.
+  - (a) All pairs with word-shingle Jaccard: O(n^2 L). Benchmark reference at small n only.
+  - (b) MinHash with locality sensitive hashing: O(n L k) signatures, approximate, two extra settings (bands, rows). Optional comparison if time allows.
+  - (c) Chosen: block on the normalized (company, title) key, then 3-word shingle Jaccard inside each block, threshold 0.8 as the start value, then tuned on seed 2 and reported. The tuned value is one config constant used by the rule, the tests and the benchmark. Cost O(n L) for blocks plus O(sum of b^2 L). Trade-off: a near duplicate whose title or company text changed lands in another block and is missed. The benchmark measures this loss against (a).
+- Exact duplicate: the rule is planned to use the SHA-256 of the comparison key plus clean description. posted_date is planned to be left out of the hash, so a repost is also an exact hash match. The text is planned to be compared on a hash match.
+- Outcome rule (planned: one precedence order, same on every run):
+  1. Link two postings if their exact hashes match or their blocked Jaccard is at least the threshold constant. Hard negatives share a block but differ in body, so they are planned to stay below the threshold. The rule is planned to take connected components, so a chain A~B, B~C is one group.
+  2. In each group the rule is planned to keep the earliest posting by posted_date, then id.
+  3. Every other member with a later posted_date than the kept one is planned to be a repost, whether the match was exact or near.
+  4. Every other member with the same posted_date is planned to be an exact duplicate if its hash matches the kept one, else a near duplicate.
+  5. Stale is planned to be a flag on a kept posting, not an outcome: the flag is planned to be set if as-of date minus posted_date is more than 60 days (exactly 60 is not stale). A stale posting is planned to still be extracted and exported, and the stale count is planned to go to report.json. The as-of date is planned to be passed in, never read from a clock.
+- LLM or regex: the baseline is planned to be the floor. The model is not assumed to win. Both are planned to be printed and quoted, family A and family H apart, and the README is planned to quote the family H numbers.
+- Provider interface: one method is planned, so Ollama, fake and a later remote class are interchangeable.
+- Cache: SQLite keyed by model, prompt version and content hash is planned, storing the final outcome (fields, or "failed after 3 attempts" with the reason). A prompt change is planned to need a version bump (a test is planned to check that two versions do not share a key).
+- Retries: at most 2 (3 attempts) are planned, with no sleeping in tests. The retry prompt is planned to add the validation error of the previous attempt. A failed posting is planned to be cached as failed and counted in report.json, never dropped silently.
+
+Metrics (planned to be defined in the `scripts/eval.py` header):
+- A field is planned to count as correct on exact match with the label after the clean-text rule. A null label matched by a null prediction is correct.
+- Precision is planned to be correct non-null predictions over non-null predictions. Recall is planned to be correct non-null predictions over non-null labels.
+- Skills are planned to use micro precision and recall over lowercased skill strings across all postings.
+- Salary is planned to compare integers, so "$120k" must equal 120000.
+- A failed posting is planned to count as all-null predictions, so it lowers recall.
+
+Constraints: it is planned to run on a laptop with no accounts and small default data so `make all` stays fast. The test suite is planned to block sockets with an autouse fixture. Model tests are planned to use the fake provider, and Ollama is planned never to run in CI.
+
+## Benchmark plan
+
+- Data: 100,000 synthetic postings from the seeded generator in repeat mode (pairs repeat, see Generator), written to an untracked scratch folder outside the repo. `docs/benchmark.md` states the average and largest block size.
+- Question 1, dedup: blocking plus Jaccard against all pairs, on a 5,000 sample (all pairs on 100,000 is too slow), then blocking alone at 100,000. The script prints the largest block size b. A check runs first: exact duplicate sets must match, else no timing is printed. For near duplicates the script prints the recall gap and still prints timing. Planted near duplicates with changed title or company text make the gap visible.
+- Question 2, normalize and exact dedup at 100,000. Baseline: one plain loop that lowercases, collapses whitespace, hashes with SHA-256 and fills a dict, with no HTML strip or NFKC. Candidate: the pipeline code path. The script prints that the baseline does less work.
+- Question 3, extraction: regex throughput at 100,000. Each model is timed on a 200 posting sample (postings per minute), cache cold and warm.
+- Measures: wall time, postings per second, and peak memory from `ru_maxrss`, which is bytes on macOS and kilobytes on Linux, so the script converts by platform and runs each method in its own subprocess.
+- Output: `docs/benchmark.md` with the table, the exact commands and a machine line (OS, CPU, RAM, Python, Ollama version, model tags). The README quotes only numbers the scripts print and says they come from one Mac.
+- The result is published whichever way it goes.
+
+## Test plan
+
+Only the step 1 tests (schema, validator, notice, generator, text check) exist today. Every other test below is planned.
+
+- Unit (pytest) is planned to cover: each normalizer rule, shingle and Jaccard on hand-made strings, outcome rule cases (exact, near, repost, chain A~B~C, tie on posted_date broken by id), stale flag at 60 and 61 days, a stale posting still exported, reply parser, retry count, cache key, regex patterns, schema and the two salary rules (good and bad records), date and uri format checks, adapter id pattern, Ollama host refusal, bulk file format (alternating `{"index":{"_id":"<id>"}}` action lines and document lines, no index name, one final newline), static file is a top-level array, a record with an over-long title or description left out with its reason and not truncated, report.json has no run counters, replay provider returns the n-th saved reply for the n-th call of one (model, prompt hash) key, errors on a missing entry, and keeps two models with the same prompt apart, the retry prompt contains the previous validation error, metric definitions on hand-derived tables.
+- Property-based (hypothesis) tests are planned to check that:
+  - the normalizer is idempotent and never raises on any text;
+  - Jaccard is symmetric, between 0 and 1, and 1 for equal sets;
+  - dedup is stable under input order: shuffling gives the same outcomes;
+  - the generator gives the same bytes twice for one seed, and every record validates (built);
+  - a rerun with the same input, as-of date and cache gives byte-equal output and zero model calls;
+  - the cache returns the stored outcome with no provider call the second time.
+- Regression is planned: on the eval run (seed 1, N = 500) the report is planned to equal the counts derived from `plan.json`: exact duplicates and reposts as planned, near duplicates as planned minus the expected misses, kept as planned plus the expected misses, stale among kept as the entries with expected_stale true. Each count is planned to be above zero, including the expected misses and the hard negatives. The no-unplanted-links test is planned to run on the full set. Dedup precision (hard negatives included) and recall are planned to be asserted above floors set after the first measured run, with measured values printed by `scripts/eval_dedup.py`.
+- Mutation-style tests are planned: remove one planted exact duplicate and its count falls by one; remove one expected-miss near duplicate and the near count is unchanged while kept falls by one; move the stale limit from 60 to 59 days and the stale count rises by the number of postings at exactly 60 days; move it to 61 and the stale count falls by the number at exactly 61 days.
+- Extraction tests are planned to use the fake provider with scripted replies: valid JSON, invalid then valid, always invalid (failed after 3 attempts with a reason, left out of export, counted, stored in the cache as failed, and a warm rerun makes zero calls), valid JSON with a wrong enum value (rejected), thinking block before JSON (stripped).
+- Adapter tests are planned to parse each fixture, reject a fixture with a missing field with a clean error, and to check that fixture urls use `example.com` only and company names come from the generator word list (set membership checks). Live fetch tests are planned: missing `--out` fails, a path inside the repo (also through a symlink) is refused.
+- Reproduce script: `scripts/reproduce_readme.py --check` is planned to rebuild the accuracy and dedup numbers exactly from the seeded generator and the saved replies, with no Ollama and no 100,000 run. Timing and memory lines are planned to be read from docs/benchmark.md and checked for presence and format only. The script is planned to use a fresh cache in a temp folder, so a stale cache cannot hide a difference. A negative case in the same script is planned to change one README number and expect `--check` to fail.
+- Lint: ruff, `mypy --strict` on `src/`, a dash check and a banned word check over docs (built).
+- Local full check: `make all` runs every command CI runs (built).
+
+## Demo plan
+
+`make demo` is planned to generate the eval run (seed 1, N = 500), run the pipeline with the regex baseline and the saved model replies, and write `docs/demo/index.html`: the run report (counts by outcome), precision and recall per field for baseline and models (family A and H apart), one near duplicate pair with the matched shingles, and the benchmark table. Plain CSS design tokens, works on a phone, keyboard reachable, no external calls. The page says "synthetic data" and its footer carries the license notice and the disclaimer. Two PNG screenshots are planned under `docs/screenshots/`, taken with `tools/browser-check --shot`, under 300 KB each, cleaned with `python3 scripts/png_meta.py strip`. The browser check is planned to print `RESULT: PASS` at desktop and phone widths.
+
+## DATA.md and ATS API terms plan
+
+- DATA.md says: all data is synthetic from the seeded generator; word lists and templates are written by hand; no real posting text is used; company names are invented; the schema SHA-256.
+- Before the adapters step, the terms of the Greenhouse Job Board API, the Lever Postings API and the Ashby job posting API are read and summarized in DATA.md with page address and date read. Only documented public endpoints are used, no login, at most one request per second (set in code and tested), a User-Agent that names the tool and the repo, and respect for rate limit headers. If a term forbids storing or redistributing data, that adapter stays fixture-only.
+- Live fetch output goes to the folder given by `--out` and never into git.
+- Fixtures are hand-written to match field names and nesting, with synthetic text.
+
+## License
+
+All rights reserved by Mehmet Tuzunkan. LICENSE is an exact copy of prompts/LICENSE_TEMPLATE.txt with YEAR set to the year the repo is created. Package metadata: license = "LicenseRef-Proprietary", license-files = ["LICENSE"], no OSI classifiers. README License section: "All rights reserved. You may view the code and run it to evaluate it. Commercial use needs a paid license from Mehmet Tuzunkan: https://www.linkedin.com/in/mstuzunkan". Outside code contributions are not accepted; bug reports by issue are fine. No CONTRIBUTING.md. Generated file sets carry the notice in NOTICE.txt. Dependencies and the Ollama models keep their own licenses, listed in THIRD_PARTY_NOTICES.md from installed metadata and the model cards.
+
+## Liability
+
+Learning and portfolio software, provided as is. It is not a hiring, legal or employment advice tool, and it gives no guarantee about the accuracy of any extracted field or duplicate decision. Extraction output can be wrong and must not be used to judge a person or a company. All demo postings are synthetic. README and demo carry this notice.
+
+## Honest limits
+
+- Accuracy numbers come from synthetic postings written from templates. Family H is planned to reduce template leakage; no leakage measurement exists yet. Real text may differ.
+- Model results depend on the model tag, the prompt version and the Mac.
+- Near duplicate blocking misses pairs whose company or title text differs.
+- The stale rule uses posted_date only; it does not know whether a posting is still open.
+- Throughput and memory describe one Mac and the stated sizes.
+- Similar projects are not compared in v0.1.
+
+## ADR list
+
+Each ADR is a short file in docs/adr, written when the feature is built.
+
+1. Python 3.12 with uv, mypy strict, small modules with plain dict inputs.
+2. The posting schema in this repo is the only export shape; pipeline flags live in report.json.
+3. Synthetic data from a seeded generator with two template families, labels and a plan file that marks expected misses and hard negatives.
+4. Dedup by exact hash and blocked Jaccard with one tuned threshold constant, linked into connected components, with the outcome precedence rule; all pairs and MinHash are reference options.
+5. Repost and stale rules: earliest kept, strict 60 day limit, injected as-of date, stale as a flag on kept postings that are still extracted and exported, with the count in report.json.
+6. Provider interface with Ollama and fake providers; no direct import of a provider in the pipeline.
+7. Reply checked against the schema rules, at most 2 retries with the validation error in the retry prompt; failed or invalid postings are left out of the export, never truncated, and listed with a reason.
+8. SQLite cache keyed by model, prompt version and content hash, storing final outcomes including failed ones.
+9. Regex baseline reported next to every model result, with held-out family numbers.
+10. Only extraction is incremental; normalize, dedup and stale rerun on the full set, and reruns are planned to be idempotent.
+11. Adapters read only documented public APIs, fixture-tested, live fetch outside git.
+12. The benchmark is planned to check exact duplicate equality before it prints timings.
