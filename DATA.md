@@ -6,7 +6,7 @@ License: all rights reserved, same as the rest of the repository. Every folder t
 
 ## schemas/posting.schema.json
 
-The canonical posting record shape for this repo. It was copied from the file `data/schema/posting.schema.json` of the repo mehmetsean/postings-search, which keeps its own copy and its own drift check.
+The canonical posting record shape for this repo. It was copied from `data/schema/posting.schema.json` in mehmetsean/postings-search at commit 0f5855e2e1c9c7112581d4639345fd1cb29de1a7. Check: `gh api repos/mehmetsean/postings-search/contents/data/schema/posting.schema.json?ref=0f5855e2e1c9c7112581d4639345fd1cb29de1a7 --jq .sha` prints the git blob hash `git hash-object schemas/posting.schema.json` prints for this copy.
 
 SHA-256 of schemas/posting.schema.json: eae827d4788a86587cd471cb9824a307f5346ba51271ef068ccdcbb32c914ed4
 
