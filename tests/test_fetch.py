@@ -660,3 +660,98 @@ def test_repo_that_is_itself_a_symlink_is_followed(tmp_path: Path) -> None:
     with pytest.raises(FetchError, match=re.escape(message) + "$"):
         fetch.check_out(link, real)
     assert fetch.check_out(tmp_path / "other", link) == (tmp_path / "other").resolve()
+
+
+def case_variant(path: Path) -> Path:
+    name = path.name
+    swapped = name.swapcase()
+    assert swapped != name
+    return path.with_name(swapped)
+
+
+def test_a_case_variant_of_the_repo_path_is_refused(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    variant = case_variant(repo)
+    message = "--out must be outside the repo"
+    if not variant.exists():
+        pytest.skip("case-sensitive filesystem, the symlink alias test covers this")
+    with pytest.raises(FetchError, match=re.escape(message) + "$"):
+        fetch.check_out(variant / "data", repo)
+    with pytest.raises(FetchError, match=re.escape(message) + "$"):
+        fetch.check_out(variant, repo)
+
+
+def test_a_hard_alias_of_the_repo_is_refused_by_samefile(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    (repo / "sub").mkdir(parents=True)
+    alias = tmp_path / "alias"
+    alias.symlink_to(repo)
+    message = "--out must be outside the repo"
+    for target in (alias / "sub" / "new" / "deeper", alias / "sub", alias):
+        with pytest.raises(FetchError, match=re.escape(message) + "$"):
+            fetch.check_out(target, repo)
+    assert not (repo / "sub" / "new").exists()
+
+
+def test_inside_uses_the_same_folder_not_the_spelling(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    alias = tmp_path / "alias"
+    alias.symlink_to(repo)
+    assert fetch.inside(alias / "missing" / "deeper", repo)
+    assert fetch.inside(alias, repo)
+    other = tmp_path / "other"
+    other.mkdir()
+    assert not fetch.inside(other / "missing", repo)
+    assert not fetch.inside(other, tmp_path / "does-not-exist")
+
+
+def test_the_link_target_is_checked_against_every_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / fetch.OUT_NAME).symlink_to(second / "stolen.jsonl")
+    monkeypatch.setattr(fetch, "repo_roots", lambda: [first, second])
+    message = f"{fetch.OUT_NAME} must be outside the repo"
+    with pytest.raises(FetchError, match=re.escape(message) + "$"):
+        fetch.check_out(out)
+    assert not (second / "stolen.jsonl").exists()
+    monkeypatch.setattr(fetch, "repo_roots", lambda: [second, first])
+    with pytest.raises(FetchError, match=re.escape(message) + "$"):
+        fetch.check_out(out)
+
+
+def test_repo_roots_resolves_a_symlinked_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = tmp_path / "real"
+    real.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(real)
+    monkeypatch.setattr(fetch, "REPO_ROOT", link)
+    monkeypatch.setattr(fetch, "git_root", lambda: link)
+    assert fetch.repo_roots() == [real.resolve(), real.resolve()]
+
+
+def test_git_root_is_none_on_a_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    def slow(*args: object, **kwargs: object) -> None:
+        raise subprocess.TimeoutExpired("git", 10)
+
+    monkeypatch.setattr(fetch.subprocess, "run", slow)
+    assert fetch.git_root() is None
+
+
+def test_git_root_is_none_when_git_prints_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def quiet(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(["git"], 0, stdout="\n", stderr="")
+
+    monkeypatch.setattr(fetch.subprocess, "run", quiet)
+    assert fetch.git_root() is None

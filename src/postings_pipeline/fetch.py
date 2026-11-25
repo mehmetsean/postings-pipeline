@@ -1,5 +1,6 @@
 import http.client
 import json
+import os
 import re
 import subprocess
 import time
@@ -172,7 +173,15 @@ def fetch_postings(
 
 
 def inside(path: Path, repo: Path) -> bool:
-    return path == repo or repo in path.parents
+    if path == repo or repo in path.parents:
+        return True
+    for part in (path, *path.parents):
+        try:
+            if os.path.samefile(part, repo):
+                return True
+        except OSError:
+            continue
+    return False
 
 
 def git_root() -> Path | None:
