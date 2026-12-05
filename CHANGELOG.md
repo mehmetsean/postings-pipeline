@@ -18,3 +18,4 @@
 - The demo and the benchmark name model cache files by the SHA-256 of the model name. Old cache files named by model (such as `cache-qwen3-8b.sqlite`) are no longer read and can be deleted.
 - The fetch command reads `Retry-After` as seconds or an HTTP date and stops when the wait is above `MAX_WAIT`.
 - The demo, reproduce, generate, record and benchmark commands print one error line with exit code 1 instead of a traceback. File names in error messages show control characters as escapes.
+- Error messages also escape control characters in typed paths, posting ids, source and job names and Ollama error text. Shortened values stop before an escape, never inside one. A failed read says cannot read, a failed write says cannot write.
