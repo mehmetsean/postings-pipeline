@@ -22,7 +22,13 @@ def plain(text: str) -> str:
 
 
 def short(value: object) -> str:
-    return plain(str(value)[:SHOW])[:SHOW]
+    shown = ""
+    for char in str(value):
+        piece = plain(char)
+        if len(shown) + len(piece) > SHOW:
+            break
+        shown += piece
+    return shown
 
 
 def os_message(error: OSError) -> str:

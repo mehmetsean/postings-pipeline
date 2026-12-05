@@ -239,6 +239,23 @@ def test_short_escapes_then_cuts_to_80() -> None:
     assert short("x" * 100) == "x" * 80
 
 
+def test_short_never_cuts_an_escape_in_half() -> None:
+    assert short("x" * 79 + "\n") == "x" * 79
+    assert short("x" * 77 + "\x1b") == "x" * 77
+    assert short("x" * 76 + "\x1b") == "x" * 76 + "\\x1b"
+    assert short("x" * 75 + "\u200b") == "x" * 75
+
+
+@given(st.text(max_size=200))
+def test_short_is_the_longest_whole_escaped_prefix(text: str) -> None:
+    shown = short(text)
+    cuts = [k for k in range(len(text) + 1) if plain(text[:k]) == shown]
+    assert cuts
+    assert len(shown) <= 80
+    end = max(cuts)
+    assert end == len(text) or len(plain(text[: end + 1])) > 80
+
+
 @given(st.text(max_size=200))
 def test_plain_and_short_show_only_printable_text(text: str) -> None:
     assert plain(text).isprintable()
