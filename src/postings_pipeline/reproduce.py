@@ -223,8 +223,9 @@ def main(argv: list[str] | None = None) -> int:
         needed = [args.replies, args.benchmark]
         for path in [args.readme, *needed] if args.check else needed:
             if not path.exists():
+                shown = plain(str(path))
                 raise ReproduceError(
-                    f"{path} not found, run from a repo checkout or pass the path"
+                    f"{shown} not found, run from a repo checkout or pass the path"
                 )
         if args.check:
             return run_check(args)

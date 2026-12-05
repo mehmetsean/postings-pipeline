@@ -17,7 +17,7 @@ from typing import IO
 
 from postings_pipeline import config
 from postings_pipeline.adapters import READERS, SOURCES
-from postings_pipeline.load import LoadError, parse
+from postings_pipeline.load import LoadError, parse, short
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 OUT_NAME = "postings.jsonl"
@@ -182,7 +182,7 @@ def fetch_postings(
     source: str, board: str, company: str, fetcher: Fetcher, throttle: Throttle
 ) -> list[dict[str, object]]:
     if source not in SOURCES:
-        raise FetchError(f"unknown source {source[:40]}")
+        raise FetchError(f"unknown source {short(source[:40])}")
     if not config.LIVE_ALLOWED.get(source, False):
         raise FetchError(f"{source} is fixture-only, live fetch refused")
     if not BOARD.fullmatch(board):

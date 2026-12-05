@@ -312,6 +312,8 @@ def test_unknown_source_is_refused() -> None:
     clock = Clock()
     with pytest.raises(FetchError, match=re.escape("unknown source workday") + "$"):
         pull("workday", Fake(clock, []), clock)
+    with pytest.raises(FetchError, match=re.escape("unknown source a\\nb") + "$"):
+        pull("a\nb", Fake(clock, []), clock)
 
 
 @pytest.mark.parametrize(

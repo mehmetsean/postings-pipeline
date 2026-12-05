@@ -3,6 +3,8 @@ from typing import Any, Protocol
 
 import httpx
 
+from postings_pipeline.load import plain
+
 DEFAULT_URL = "http://localhost:11434"
 LOOPBACK = re.compile(r"http://(?:localhost|127\.0\.0\.1)(?::([1-9]\d{0,4}))?/?")
 MAX_PORT = 65535
@@ -75,7 +77,7 @@ class OllamaProvider:
                 f"cannot reach Ollama: {problem!r:.{ERROR_TEXT}}"
             ) from None
         if answer.status_code != 200:
-            text = answer.text[:ERROR_TEXT]
+            text = plain(answer.text[:ERROR_TEXT])
             raise ProviderError(f"Ollama answered {answer.status_code}: {text}")
         return read_answer(answer)
 

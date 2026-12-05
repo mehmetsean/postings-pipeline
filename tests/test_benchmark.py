@@ -373,6 +373,29 @@ def test_child_mode_escapes_the_cache_name_outside_its_folder(
     assert capsys.readouterr().err == want
 
 
+def test_an_unknown_job_name_is_escaped(capsys: pytest.CaptureFixture[str]) -> None:
+    folder = str(bench.ROOT.parent / "unused")
+    assert bench.main(["--job", "a\x1bb", "--folder", folder]) == 1
+    assert capsys.readouterr().err == "error: unknown job a\\x1bb\n"
+
+
+def test_a_failed_child_shows_its_error_on_one_line(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fake_run(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(["python"], 1, stdout="", stderr="a\nb\n")
+
+    def run_all(*args: object) -> str:
+        bench.launch("regex", Path("unused"))
+        return "never"
+
+    monkeypatch.setattr(bench.subprocess, "run", fake_run)
+    monkeypatch.setattr(bench, "run_all", run_all)
+    folder = str(bench.ROOT.parent / "unused")
+    assert bench.main(["--scratch", folder]) == 1
+    assert capsys.readouterr().err == "error: job regex failed: a\\nb\n"
+
+
 @pytest.mark.parametrize("stdout", ["", "not json\n", "{bad\n", "[1]\n"])
 def test_a_child_without_a_json_result_is_one_error_line(
     capsys: pytest.CaptureFixture[str],

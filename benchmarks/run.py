@@ -26,7 +26,7 @@ from postings_pipeline.generate import (
     GenerationError,
     write_dataset,
 )
-from postings_pipeline.load import LoadError, load_postings, os_message
+from postings_pipeline.load import LoadError, load_postings, os_message, plain, short
 from postings_pipeline.normalize import Normalized, normalize
 from postings_pipeline.provider import ProviderError
 from postings_pipeline.replay import ReplayProvider, load_replies
@@ -225,7 +225,7 @@ def child(args: argparse.Namespace) -> int:
     elif job == "model":
         result = model_job(folder, args.model, args.cache, args.sample)
     else:
-        raise BenchError(f"unknown job {job}")
+        raise BenchError(f"unknown job {short(job)}")
     raw = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     result["peak_mb"] = peak_mb(raw, platform.system())
     print(json.dumps(result))
@@ -237,7 +237,8 @@ def launch(job: str, folder: Path, *extra: str) -> dict[str, Any]:
     command += ["--folder", str(folder), *extra]
     done = subprocess.run(command, capture_output=True, text=True, check=False)
     if done.returncode != 0:
-        raise BenchError(f"job {job} failed: {done.stderr.strip()[-300:]}")
+        tail = plain(done.stderr.strip()[-300:])
+        raise BenchError(f"job {job} failed: {tail}")
     lines = done.stdout.strip().splitlines()
     try:
         result = json.loads(lines[-1])

@@ -150,6 +150,17 @@ def missing_message(path: Path) -> str:
     return f"error: {path} not found, run from a repo checkout or pass the path\n"
 
 
+def test_a_missing_path_is_escaped(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    readme = tmp_path / "a\x1b[31mb.md"
+    assert reproduce.main(["--check", "--readme", str(readme)]) == 1
+    shown = f"{tmp_path}/a\\x1b[31mb.md"
+    assert capsys.readouterr().err == (
+        f"error: {shown} not found, run from a repo checkout or pass the path\n"
+    )
+
+
 def test_missing_default_readme_gives_a_clear_error(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

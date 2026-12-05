@@ -250,6 +250,11 @@ def test_duplicate_source_ids_are_refused() -> None:
     fails("lever", data, f"lever job 2: duplicate id lever-{LEVER_ONE}")
 
 
+def test_an_odd_source_name_is_escaped() -> None:
+    with pytest.raises(AdapterError, match=re.escape("unknown source a\\x1bb") + "$"):
+        read_source("a\x1bb", "{}", COMPANIES[0])
+
+
 def test_an_empty_board_gives_no_rows() -> None:
     assert read_source("greenhouse", '{"jobs": []}', COMPANIES[0]) == []
     assert read_source("lever", "[]", COMPANIES[0]) == []
