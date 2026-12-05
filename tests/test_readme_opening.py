@@ -1,4 +1,5 @@
 import re
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -7,10 +8,14 @@ from postings_pipeline import reproduce
 
 ROOT = Path(__file__).resolve().parents[1]
 README = ROOT / "README.md"
+NUMBER = r"\b\d+\.\d{3,4}\b"
 
-# Opening phrase, then the block lines that back it.
+# Claim checks
 CLAIMS = [
-    ("scores 1.000 on family A", ["| regex | A | 1.000 | 1.000 | 1.000 |"]),
+    (
+        "gets 1.000 exact match on remote_policy for family A",
+        ["| regex | A | 1.000 | 1.000 | 1.000 |"],
+    ),
     ("0.000 on family H", ["| regex | H | 0.000 | n/a | 0.000 |"]),
     ("llama3.2:3b gets 0.686 on remote_policy", ["| llama3.2:3b | H | 0.686 |"]),
     ("0.525 salary_min precision", ["| llama3.2:3b | H | 0.686 | 0.525 |"]),
@@ -35,10 +40,10 @@ def problems(text: str) -> list[str]:
         for line in lines:
             if line not in block:
                 found.append(f"block lacks {line!r}")
-    numbers = re.findall(r"\b\d+\.\d{3,4}\b", head)
-    covered = " ".join(phrase for phrase, _ in CLAIMS)
-    for number in numbers:
-        if number not in covered:
+    numbers = Counter(re.findall(NUMBER, head))
+    covered = Counter(re.findall(NUMBER, " ".join(p for p, _ in CLAIMS)))
+    for number, count in numbers.items():
+        if count > covered[number]:
             found.append(f"opening number {number} has no check")
     return found
 
@@ -60,6 +65,7 @@ def test_opening_numbers_match_the_block() -> None:
         ("0.525 salary_min", "0.552 salary_min"),
         ("recall 0.9286", "recall 0.9300"),
         ("on both. Dedup", "on both, 0.913 overall. Dedup"),
+        ("on both. Dedup", "on both, 1.000 overall. Dedup"),
         ("| llama3.2:3b | H | 0.686 | 0.525 |", "| llama3.2:3b | H | 0.686 | 0.600 |"),
     ],
 )
