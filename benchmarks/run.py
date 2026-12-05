@@ -26,7 +26,7 @@ from postings_pipeline.generate import (
     GenerationError,
     write_dataset,
 )
-from postings_pipeline.load import LoadError, load_postings, os_message, plain, short
+from postings_pipeline.load import LoadError, load_postings, os_message, short
 from postings_pipeline.normalize import Normalized, normalize
 from postings_pipeline.provider import ProviderError
 from postings_pipeline.replay import ReplayProvider, load_replies
@@ -235,9 +235,12 @@ def child(args: argparse.Namespace) -> int:
 def launch(job: str, folder: Path, *extra: str) -> dict[str, Any]:
     command = [sys.executable, str(Path(__file__).resolve()), "--job", job]
     command += ["--folder", str(folder), *extra]
-    done = subprocess.run(command, capture_output=True, text=True, check=False)
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, check=False)
+    except OSError as error:
+        raise BenchError(f"job {job} cannot start: {os_message(error)}") from None
     if done.returncode != 0:
-        tail = plain(done.stderr.strip()[-300:])
+        tail = short(done.stderr.strip(), 300, last=True)
         raise BenchError(f"job {job} failed: {tail}")
     lines = done.stdout.strip().splitlines()
     try:
@@ -267,13 +270,16 @@ def row(name: str, result: dict[str, Any], per_minute: bool = False) -> str:
 
 def cpu_name() -> str:
     if platform.system() == "Darwin":
-        done = subprocess.run(
-            ["sysctl", "-n", "machdep.cpu.brand_string"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if done.stdout.strip():
+        try:
+            done = subprocess.run(
+                ["sysctl", "-n", "machdep.cpu.brand_string"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        except OSError:
+            done = None
+        if done is not None and done.stdout.strip():
             return done.stdout.strip()
     try:
         for line in Path("/proc/cpuinfo").read_text(encoding="utf-8").splitlines():

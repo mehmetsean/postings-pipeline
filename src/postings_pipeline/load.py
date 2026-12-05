@@ -21,14 +21,21 @@ def plain(text: str) -> str:
     return shown
 
 
-def short(value: object) -> str:
-    shown = ""
-    for char in str(value):
+def short(value: object, limit: int = SHOW, last: bool = False) -> str:
+    text = str(value)
+    if last:
+        text = text[::-1]
+    pieces: list[str] = []
+    size = 0
+    for char in text:
         piece = plain(char)
-        if len(shown) + len(piece) > SHOW:
+        if size + len(piece) > limit:
             break
-        shown += piece
-    return shown
+        pieces.append(piece)
+        size += len(piece)
+    if last:
+        pieces.reverse()
+    return "".join(pieces)
 
 
 def os_message(error: OSError) -> str:

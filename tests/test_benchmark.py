@@ -396,6 +396,58 @@ def test_a_failed_child_shows_its_error_on_one_line(
     assert capsys.readouterr().err == "error: job regex failed: a\\nb\n"
 
 
+def test_cpu_name_falls_back_when_sysctl_cannot_start(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fake_run(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        raise FileNotFoundError(2, "No such file or directory")
+
+    monkeypatch.setattr(bench.subprocess, "run", fake_run)
+    monkeypatch.setattr(bench.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(bench.platform, "processor", lambda: "arm")
+    monkeypatch.setattr(bench, "Path", lambda text: Path("/no/such/cpuinfo"))
+    assert bench.cpu_name() == "arm"
+
+
+def test_a_child_that_cannot_start_is_not_a_write_error(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fake_run(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        raise OSError(8, "Exec format error")
+
+    def run_all(*args: object) -> str:
+        bench.launch("regex", Path("unused"))
+        return "never"
+
+    monkeypatch.setattr(bench.subprocess, "run", fake_run)
+    monkeypatch.setattr(bench, "run_all", run_all)
+    folder = str(bench.ROOT.parent / "unused")
+    assert bench.main(["--scratch", folder]) == 1
+    assert (
+        capsys.readouterr().err == "error: job regex cannot start: Exec format error\n"
+    )
+
+
+def test_a_long_child_error_keeps_its_last_whole_escapes(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stderr = "\x1b" + "y" * 298 + "\n"
+
+    def fake_run(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(["python"], 1, stdout="", stderr=stderr)
+
+    def run_all(*args: object) -> str:
+        bench.launch("regex", Path("unused"))
+        return "never"
+
+    monkeypatch.setattr(bench.subprocess, "run", fake_run)
+    monkeypatch.setattr(bench, "run_all", run_all)
+    folder = str(bench.ROOT.parent / "unused")
+    assert bench.main(["--scratch", folder]) == 1
+    want = "error: job regex failed: " + "y" * 298 + "\n"
+    assert capsys.readouterr().err == want
+
+
 @pytest.mark.parametrize("stdout", ["", "not json\n", "{bad\n", "[1]\n"])
 def test_a_child_without_a_json_result_is_one_error_line(
     capsys: pytest.CaptureFixture[str],

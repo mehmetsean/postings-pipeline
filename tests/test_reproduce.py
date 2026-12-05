@@ -381,7 +381,7 @@ def test_an_incomplete_replies_file_is_a_clean_error(
     assert captured.out == ""
 
 
-def test_a_read_error_names_no_path(
+def test_a_read_error_names_the_file(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert reproduce.main(["--check", "--readme", str(tmp_path)]) == 1
@@ -395,7 +395,7 @@ def test_a_write_error_says_write(
     blocker = tmp_path / "file"
     blocker.write_text("x", encoding="utf-8")
     assert reproduce.main(["--scratch", str(blocker)]) == 1
-    want = "error: cannot write the output: Not a directory\n"
+    want = "error: cannot write the scratch folder: Not a directory\n"
     assert capsys.readouterr().err == want
 
 

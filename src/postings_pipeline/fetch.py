@@ -182,7 +182,7 @@ def fetch_postings(
     source: str, board: str, company: str, fetcher: Fetcher, throttle: Throttle
 ) -> list[dict[str, object]]:
     if source not in SOURCES:
-        raise FetchError(f"unknown source {short(source[:40])}")
+        raise FetchError(f"unknown source {short(source)}")
     if not config.LIVE_ALLOWED.get(source, False):
         raise FetchError(f"{source} is fixture-only, live fetch refused")
     if not BOARD.fullmatch(board):

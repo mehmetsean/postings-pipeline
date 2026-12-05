@@ -118,7 +118,7 @@ def as_rows(
             continue
         row["company"] = company
         if row["id"] in seen:
-            raise AdapterError(f"{where}: duplicate id {row['id']}")
+            raise AdapterError(f"{where}: duplicate id {short(row['id'])}")
         seen.add(str(row["id"]))
         rows.append(order(row))
     return rows
@@ -197,7 +197,7 @@ READERS: dict[str, Reader] = {
 
 def read_source(source: str, text: str, company: str) -> list[dict[str, object]]:
     if source not in READERS:
-        raise AdapterError(f"unknown source {short(source[:40])}")
+        raise AdapterError(f"unknown source {short(source)}")
     if not company.strip():
         raise AdapterError("company is empty")
     try:
