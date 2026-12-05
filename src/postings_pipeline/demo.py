@@ -28,6 +28,7 @@ from postings_pipeline.load import (
     load_labels,
     load_postings,
     os_message,
+    plain,
     read_text,
 )
 from postings_pipeline.normalize import normalize
@@ -455,7 +456,8 @@ def build(work: Path, args: argparse.Namespace) -> int:
     generate.write_dataset(work, generate.EVAL_SEED, generate.EVAL_SIZE)
     data = collect(work, args.replies, args.benchmark)
     write_demo(args.out, data)
-    print(f"wrote {args.out / PAGE_NAME} and {args.out / NOTICE_NAME}")
+    page = plain(str(args.out / PAGE_NAME))
+    print(f"wrote {page} and {plain(str(args.out / NOTICE_NAME))}")
     return 0
 
 

@@ -184,3 +184,11 @@ def test_no_other_module_imports_the_cli() -> None:
                 ]
             assert "postings_pipeline.cli" not in names
     assert checked >= 10
+
+
+def test_counters_escape_the_extractor_name(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    changes = {"new": 1, "changed": 0, "unchanged": 0, "removed": 0}
+    cli.print_counters("a\x1bb", None, changes, 0.0)
+    assert capsys.readouterr().out.startswith("extractor: a\\x1bb\nmodel calls: 0\n")

@@ -244,6 +244,7 @@ def test_short_never_cuts_an_escape_in_half() -> None:
     assert short("x" * 77 + "\x1b") == "x" * 77
     assert short("x" * 76 + "\x1b") == "x" * 76 + "\\x1b"
     assert short("x" * 75 + "\u200b") == "x" * 75
+    assert short("x" * 74 + "\u202e" + "y" * 9) == "x" * 74 + "\\u202e"
 
 
 @given(st.text(max_size=200))

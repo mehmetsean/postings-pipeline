@@ -162,11 +162,17 @@ def test_table_reader_errors(tmp_path: Path) -> None:
     assert table.rows == [["1", "2"]]
 
 
-def test_main_writes_the_folder(tmp_path: Path) -> None:
-    code = demo.main(["--out", str(tmp_path / "d"), "--work", str(tmp_path / "w")])
+def test_main_writes_the_folder(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "d\x1bx"
+    code = demo.main(["--out", str(out), "--work", str(tmp_path / "w")])
     assert code == 0
-    assert (tmp_path / "d" / "index.html").is_file()
-    assert (tmp_path / "d" / "NOTICE.txt").is_file()
+    assert (out / "index.html").is_file()
+    assert (out / "NOTICE.txt").is_file()
+    shown = f"{tmp_path}/d\\x1bx"
+    want = f"wrote {shown}/index.html and {shown}/NOTICE.txt\n"
+    assert capsys.readouterr().out == want
 
 
 def test_headers_only_table_is_an_error() -> None:
