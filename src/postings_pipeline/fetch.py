@@ -8,7 +8,9 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC
 from email.message import Message
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import IO
 
@@ -46,9 +48,11 @@ class Throttle:
         self,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
+        wall: Callable[[], float] = time.time,
     ) -> None:
         self.clock = clock
         self.sleep = sleep
+        self.wall = wall
         self.last: float | None = None
         self.not_before = 0.0
 
@@ -106,10 +110,22 @@ def urllib_fetcher(
     return Response(status, found, body)
 
 
-def hold_for(reply: Response, throttle: Throttle) -> None:
-    after = reply.headers.get("retry-after", "")
+def wait_seconds(after: str, now: float) -> float | None:
     if WAIT_SECONDS.fullmatch(after):
-        throttle.hold(float(after))
+        return float(after)
+    try:
+        when = parsedate_to_datetime(after)
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=UTC)
+        return max(0.0, when.timestamp() - now)
+    except (TypeError, ValueError, IndexError, OverflowError, OSError):
+        return None
+
+
+def hold_for(reply: Response, throttle: Throttle) -> None:
+    after = wait_seconds(reply.headers.get("retry-after", ""), throttle.wall())
+    if after is not None:
+        throttle.hold(after)
     elif reply.status == 429 or reply.headers.get("x-ratelimit-remaining") == "0":
         throttle.hold(config.MAX_WAIT)
 

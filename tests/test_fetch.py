@@ -2,6 +2,7 @@ import http.client
 import json
 import re
 import subprocess
+import time
 import urllib.error
 import urllib.request
 from email.message import Message
@@ -755,3 +756,46 @@ def test_git_root_is_none_when_git_prints_nothing(
 
     monkeypatch.setattr(fetch.subprocess, "run", quiet)
     assert fetch.git_root() is None
+
+
+DATE = "Wed, 21 Oct 2015 07:28:00 GMT"
+DATE_EPOCH = 1445412480.0
+
+
+def dated_pull(header: str, wall: float) -> list[float]:
+    clock = Clock()
+    fake = Fake(clock, [Response(429, {"retry-after": header}, b""), ok("[]")])
+    throttle = Throttle(clock.read, clock.sleep, lambda: wall)
+    fetch.fetch_postings("lever", "example-board", COMPANIES[0], fake, throttle)
+    return gap(fake.times)
+
+
+def test_retry_after_as_an_http_date_is_waited() -> None:
+    assert dated_pull(DATE, DATE_EPOCH - 30) == [30.0]
+    assert dated_pull("Wed, 21 Oct 2015 07:28:00 -0000", DATE_EPOCH - 12) == [12.0]
+
+
+def test_a_far_http_date_is_cut_to_the_cap() -> None:
+    assert dated_pull(DATE, DATE_EPOCH - 100_000) == [config.MAX_WAIT]
+
+
+def test_a_past_http_date_waits_only_the_request_gap() -> None:
+    assert dated_pull(DATE, DATE_EPOCH + 500) == [config.MIN_REQUEST_GAP]
+
+
+def test_wait_seconds_reads_both_forms_by_hand() -> None:
+    assert fetch.wait_seconds("7", 0.0) == 7.0
+    assert fetch.wait_seconds(DATE, DATE_EPOCH - 5) == 5.0
+    assert fetch.wait_seconds(DATE, DATE_EPOCH + 5) == 0.0
+    for bad in ("", "soon", "-3", "7.5", "1 Jan 99999999999 00:00:00 GMT"):
+        assert fetch.wait_seconds(bad, 0.0) is None
+
+
+@given(st.text(max_size=60))
+def test_wait_seconds_never_raises(text: str) -> None:
+    found = fetch.wait_seconds(text, 1_700_000_000.0)
+    assert found is None or found >= 0.0
+
+
+def test_throttle_reads_the_wall_clock_by_default() -> None:
+    assert Throttle().wall is time.time
