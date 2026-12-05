@@ -249,6 +249,16 @@ def test_model_name_cannot_move_the_cache_out_of_the_work_folder(
     assert seen == [(work / f"cache-{digest}.sqlite", work)]
 
 
+def test_main_reports_a_benchmark_read_error_as_a_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = tmp_path / "bench.md"
+    folder.mkdir()
+    options = ["--out", str(tmp_path / "o"), "--work", str(tmp_path / "w")]
+    assert demo.main([*options, "--benchmark", str(folder)]) == 1
+    assert capsys.readouterr().err == "error: bench.md: cannot read file\n"
+
+
 def test_main_reports_a_write_error_without_the_path(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

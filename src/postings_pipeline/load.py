@@ -44,11 +44,16 @@ def no_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return found
 
 
-def read_text(path: Path) -> str:
+def read_raw(path: Path) -> bytes:
     try:
-        return path.read_bytes().decode("utf-8")
+        return path.read_bytes()
     except OSError:
         raise LoadError(f"{plain(path.name)}: cannot read file") from None
+
+
+def read_text(path: Path) -> str:
+    try:
+        return read_raw(path).decode("utf-8")
     except UnicodeDecodeError:
         raise LoadError(f"{plain(path.name)}: file is not UTF-8") from None
 

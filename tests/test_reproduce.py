@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from postings_pipeline import reproduce
+from postings_pipeline.load import LoadError
 
 ROOT = Path(__file__).resolve().parents[1]
 README = ROOT / "README.md"
@@ -384,4 +385,22 @@ def test_a_read_error_names_no_path(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert reproduce.main(["--check", "--readme", str(tmp_path)]) == 1
-    assert capsys.readouterr().err == "error: file error: Is a directory\n"
+    want = f"error: {tmp_path.name}: cannot read file\n"
+    assert capsys.readouterr().err == want
+
+
+def test_a_write_error_says_write(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    blocker = tmp_path / "file"
+    blocker.write_text("x", encoding="utf-8")
+    assert reproduce.main(["--scratch", str(blocker)]) == 1
+    want = "error: cannot write the output: Not a directory\n"
+    assert capsys.readouterr().err == want
+
+
+def test_png_width_on_a_folder_says_read(tmp_path: Path) -> None:
+    folder = tmp_path / "d.png"
+    folder.mkdir()
+    with pytest.raises(LoadError, match=re.escape("d.png: cannot read file") + "$"):
+        reproduce.png_width(folder)
