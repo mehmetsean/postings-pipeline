@@ -14,6 +14,8 @@ from postings_pipeline.load import (
     load_families,
     load_labels,
     load_postings,
+    plain,
+    short,
 )
 
 GOOD = {
@@ -224,3 +226,21 @@ def test_family_errors(tmp_path: Path) -> None:
     for text, message in cases.items():
         put(tmp_path, "plan.json", text)
         fails(lambda: load_families(tmp_path), message)
+
+
+def test_plain_escapes_control_and_hidden_characters() -> None:
+    assert plain("a\nb\x1b[31m\u200bc.db") == "a\\nb\\x1b[31m\\u200bc.db"
+    assert plain("caf\u00e9 data.jsonl") == "caf\u00e9 data.jsonl"
+    assert plain("\udc80") == "\\udc80"
+
+
+def test_short_escapes_then_cuts_to_80() -> None:
+    assert short("\n" * 100) == "\\n" * 40
+    assert short("x" * 100) == "x" * 80
+
+
+@given(st.text(max_size=200))
+def test_plain_and_short_show_only_printable_text(text: str) -> None:
+    assert plain(text).isprintable()
+    assert short(text).isprintable()
+    assert len(short(text)) <= 80

@@ -200,7 +200,6 @@ def check_model(args: argparse.Namespace) -> None:
         raise BenchError("--model NAME is needed")
     if args.cache is None:
         raise BenchError("--cache FILE is needed")
-    check_scratch(args.cache, "--cache")
     if args.model not in MODELS:
         raise BenchError(f"--model must be one of {', '.join(MODELS)}")
     if args.sample is None:
@@ -213,6 +212,8 @@ def child(args: argparse.Namespace) -> int:
     if args.folder is None:
         raise BenchError("--folder DIR is needed")
     folder = check_scratch(args.folder, "--folder")
+    if args.cache is not None:
+        check_scratch(args.cache, "--cache")
     if job == "model":
         check_model(args)
     if job.startswith("dedup-"):
@@ -237,7 +238,13 @@ def launch(job: str, folder: Path, *extra: str) -> dict[str, Any]:
     done = subprocess.run(command, capture_output=True, text=True, check=False)
     if done.returncode != 0:
         raise BenchError(f"job {job} failed: {done.stderr.strip()[-300:]}")
-    result: dict[str, Any] = json.loads(done.stdout.strip().splitlines()[-1])
+    lines = done.stdout.strip().splitlines()
+    try:
+        result = json.loads(lines[-1])
+    except (IndexError, ValueError):
+        raise BenchError(f"job {job} printed no JSON result") from None
+    if not isinstance(result, dict):
+        raise BenchError(f"job {job} printed no JSON result")
     return result
 
 
@@ -408,7 +415,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {error}", file=sys.stderr)
         return 1
     except OSError as error:
-        print(f"error: file error: {os_message(error)}", file=sys.stderr)
+        print(f"error: cannot write the output: {os_message(error)}", file=sys.stderr)
         return 1
     return 0
 

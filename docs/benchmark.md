@@ -87,7 +87,7 @@ The script printed Darwin on this line; it was edited by hand to macOS after the
 1. Check free space: `df -h ~ /Volumes/DevData`
 2. Install: `make setup`
 3. Run (slow, the all pairs row is the longest): `python benchmarks/run.py --scratch DIR`. DIR must be outside the repo and outside the temp folder. The script writes its data sets under `DIR/postings-pipeline-bench` and a small cache folder per run, and prints the tables.
-4. Small version for a quick look: `python benchmarks/run.py --scratch DIR --n 3000 --sample 800 --model-sample 20`
+4. Small version for a quick look: `python benchmarks/run.py --scratch DIR --n 3000 --sample 800 --model-sample 20`. The options are checked before any job starts: `--n` from 20 to 1,000,000, `--sample` from 20 to 50,000 and smaller than `--n`, `--model-sample` from 1 to 500.
 5. The tests in `tests/test_benchmark.py` run a small version, the unit conversion, the scratch refusal and the stop on a different exact duplicate set.
 
 ### Data and checks

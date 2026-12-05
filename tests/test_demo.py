@@ -256,4 +256,6 @@ def test_main_reports_a_write_error_without_the_path(
     blocker.write_text("x", encoding="utf-8")
     options = ["--out", str(blocker / "d"), "--work", str(tmp_path / "w")]
     assert demo.main(options) == 1
-    assert capsys.readouterr().err == "error: file error: Not a directory\n"
+    assert (
+        capsys.readouterr().err == "error: cannot write the output: Not a directory\n"
+    )

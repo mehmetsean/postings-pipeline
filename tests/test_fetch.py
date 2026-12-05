@@ -166,7 +166,28 @@ def test_retry_after_on_a_good_reply_is_waited_before_the_next_page() -> None:
     assert gap(fake.times)[0] >= 9
 
 
-LONG_WAIT = "lever: Retry-After asks for more than 60 seconds, stopped"
+LONG_WAIT = "lever: Retry-After asks for more than 60 seconds, fetch stopped"
+
+
+def test_a_retry_after_of_zero_retries_after_the_request_gap() -> None:
+    clock = Clock()
+    fake = Fake(clock, [Response(429, {"retry-after": "0"}, b""), ok("[]")])
+    pull("lever", fake, clock)
+    assert len(fake.urls) == 2
+    assert gap(fake.times) == [config.MIN_REQUEST_GAP]
+
+
+def test_a_long_retry_after_on_the_last_429_ends_as_rate_limited() -> None:
+    clock = Clock()
+    short_wait = Response(429, {"retry-after": "2"}, b"")
+    long_wait = Response(429, {"retry-after": "61"}, b"")
+    replies = [short_wait] * (config.MAX_TRIES - 1) + [long_wait, ok("[]")]
+    fake = Fake(clock, replies)
+    message = f"lever: rate limited after {config.MAX_TRIES} tries"
+    with pytest.raises(FetchError, match="^" + re.escape(message) + "$"):
+        pull("lever", fake, clock)
+    assert len(fake.urls) == config.MAX_TRIES
+    assert gap(fake.times) == [2.0] * (config.MAX_TRIES - 1)
 
 
 def test_a_retry_after_at_the_cap_is_waited() -> None:
@@ -811,8 +832,9 @@ def test_a_past_http_date_waits_only_the_request_gap() -> None:
     assert dated_pull(DATE, DATE_EPOCH + 500) == [config.MIN_REQUEST_GAP]
 
 
-def test_wait_seconds_reads_both_forms_by_hand() -> None:
+def test_wait_seconds_reads_both_forms() -> None:
     assert fetch.wait_seconds("7", 0.0) == 7.0
+    assert fetch.wait_seconds("0", 0.0) == 0.0
     assert fetch.wait_seconds(DATE, DATE_EPOCH - 5) == 5.0
     assert fetch.wait_seconds(DATE, DATE_EPOCH + 5) == 0.0
     assert fetch.wait_seconds("999999999", 0.0) == 999999999.0

@@ -16,6 +16,8 @@ from postings_pipeline.load import (
     load_labels,
     load_postings,
     os_message,
+    plain,
+    short,
 )
 from postings_pipeline.notice import NOTICE_NAME
 from postings_pipeline.provider import ProviderError
@@ -33,10 +35,12 @@ def build_extractor(
     if name == REGEX:
         return regex_outcome, None
     if replies is None:
-        raise LoadError(f"--extract {name} needs --replies FILE")
+        raise LoadError(f"--extract {short(name)} needs --replies FILE")
     saved = load_replies(replies)
     if name not in models_in(saved):
-        raise LoadError(f"{replies.name}: no saved replies for model {name}")
+        raise LoadError(
+            f"{plain(replies.name)}: no saved replies for model {short(name)}"
+        )
     extractor = Extractor(ReplayProvider(name, saved), name, Cache(cache_path))
     return extractor.extract, extractor
 

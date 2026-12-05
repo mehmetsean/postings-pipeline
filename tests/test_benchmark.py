@@ -2,6 +2,7 @@ import importlib.util
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 from collections.abc import Iterator
@@ -89,6 +90,10 @@ def test_child_mode_refuses_a_folder_or_cache_in_the_temp_folder(
     assert capsys.readouterr().err == want
     assert bench.main(["--job", "regex"]) == 1
     assert capsys.readouterr().err == "error: --folder DIR is needed\n"
+    options = ["--job", "regex", "--folder", str(bench.ROOT.parent)]
+    assert bench.main([*options, "--cache", str(tmp_path / "c.db")]) == 1
+    want = "error: --cache must be outside the repo and the temp folder\n"
+    assert capsys.readouterr().err == want
 
 
 def test_baseline_and_pipeline_loops_group_by_hand() -> None:
@@ -334,11 +339,55 @@ def test_os_errors_name_no_path(
     folder = str(bench.ROOT.parent / "unused")
     assert bench.main(["--scratch", folder]) == 1
     err = capsys.readouterr().err
-    assert err == "error: file error: No such file or directory\n"
+    assert err == "error: cannot write the output: No such file or directory\n"
 
     def bare(*args: object) -> str:
         raise OSError("/secret/path")
 
     monkeypatch.setattr(bench, "run_all", bare)
     assert bench.main(["--scratch", folder]) == 1
-    assert capsys.readouterr().err == "error: file error: OSError\n"
+    assert capsys.readouterr().err == "error: cannot write the output: unknown error\n"
+
+
+def test_child_mode_escapes_the_cache_name_outside_its_folder(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    def allow(path: Path, label: str = "--scratch") -> Path:
+        return path
+
+    def postings(folder: Path) -> list[dict[str, object]]:
+        return [{"description": "synthetic text"}]
+
+    monkeypatch.setattr(bench, "check_scratch", allow)
+    monkeypatch.setattr(bench, "load_postings", postings)
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "x.db").write_bytes(b"")
+    link = tmp_path / "a\x1b[31m.db"
+    link.symlink_to(other / "x.db")
+    options = ["--job", "model", "--folder", str(tmp_path), "--model", "qwen3:8b"]
+    assert bench.main([*options, "--cache", str(link)]) == 1
+    want = "error: a\\x1b[31m.db: cache file is outside its folder\n"
+    assert capsys.readouterr().err == want
+
+
+@pytest.mark.parametrize("stdout", ["", "not json\n", "{bad\n", "[1]\n"])
+def test_a_child_without_a_json_result_is_one_error_line(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    stdout: str,
+) -> None:
+    def fake_run(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(["python"], 0, stdout=stdout, stderr="")
+
+    def run_all(*args: object) -> str:
+        bench.launch("regex", Path("unused"))
+        return "never"
+
+    monkeypatch.setattr(bench.subprocess, "run", fake_run)
+    monkeypatch.setattr(bench, "run_all", run_all)
+    folder = str(bench.ROOT.parent / "unused")
+    assert bench.main(["--scratch", folder]) == 1
+    assert capsys.readouterr().err == "error: job regex printed no JSON result\n"

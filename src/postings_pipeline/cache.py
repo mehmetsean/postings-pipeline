@@ -3,7 +3,7 @@ import json
 import sqlite3
 from pathlib import Path
 
-from postings_pipeline.load import LoadError
+from postings_pipeline.load import LoadError, plain
 from postings_pipeline.outcome import Outcome, done, failed
 from postings_pipeline.reply import check_fields
 
@@ -23,7 +23,7 @@ def check_inside(path: Path, folder: Path) -> Path:
     except (OSError, RuntimeError):
         inside = False
     if not inside:
-        raise LoadError(f"{path.name}: cache file is outside its folder")
+        raise LoadError(f"{plain(path.name)}: cache file is outside its folder")
     return path
 
 
@@ -61,12 +61,15 @@ class Cache:
         self.db: sqlite3.Connection | None = None
 
     def bad(self) -> LoadError:
-        return LoadError(f"{Path(self.path).name}: not a usable cache file")
+        return LoadError(f"{plain(Path(self.path).name)}: not a usable cache file")
 
     def open(self) -> sqlite3.Connection:
         if self.db is None:
             if self.folder is not None:
                 check_inside(Path(self.path), self.folder)
+            if Path(self.path).is_symlink():
+                name = plain(Path(self.path).name)
+                raise LoadError(f"{name}: cache file is a symlink")
             try:
                 if self.path != ":memory:":
                     Path(self.path).parent.mkdir(parents=True, exist_ok=True)

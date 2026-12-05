@@ -11,12 +11,22 @@ class LoadError(ValueError):
     pass
 
 
+def plain(text: str) -> str:
+    shown = ""
+    for char in text:
+        if char.isprintable():
+            shown += char
+        else:
+            shown += char.encode("unicode_escape").decode("ascii")
+    return shown
+
+
 def short(value: object) -> str:
-    return str(value)[:SHOW]
+    return plain(str(value)[:SHOW])[:SHOW]
 
 
 def os_message(error: OSError) -> str:
-    return error.strerror or type(error).__name__
+    return error.strerror or "unknown error"
 
 
 def no_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -32,9 +42,9 @@ def read_text(path: Path) -> str:
     try:
         return path.read_bytes().decode("utf-8")
     except OSError:
-        raise LoadError(f"{path.name}: cannot read file") from None
+        raise LoadError(f"{plain(path.name)}: cannot read file") from None
     except UnicodeDecodeError:
-        raise LoadError(f"{path.name}: file is not UTF-8") from None
+        raise LoadError(f"{plain(path.name)}: file is not UTF-8") from None
 
 
 def parse(text: str, where: str) -> object:
@@ -52,7 +62,7 @@ def read_lines(path: Path, required: tuple[str, ...]) -> list[dict[str, object]]
         lines.pop()
     rows = []
     for number, line in enumerate(lines, start=1):
-        where = f"{path.name}: line {number}"
+        where = f"{plain(path.name)}: line {number}"
         row = parse(line, where)
         if not isinstance(row, dict):
             raise LoadError(f"{where}: not a JSON object")
@@ -77,7 +87,7 @@ def load_postings(folder: Path) -> list[dict[str, object]]:
     rows = read_lines(path, RAW_FIELDS)
     seen: set[str] = set()
     for number, row in enumerate(rows, start=1):
-        where = f"{path.name}: line {number}"
+        where = f"{plain(path.name)}: line {number}"
         for key in RAW_FIELDS:
             if not isinstance(row[key], str):
                 raise LoadError(f"{where}: {key} is not text")
@@ -95,9 +105,11 @@ def load_labels(folder: Path) -> dict[str, dict[str, object]]:
     for number, row in enumerate(read_lines(path, ("id", *LABEL_FIELDS)), start=1):
         ident = row["id"]
         if not isinstance(ident, str):
-            raise LoadError(f"{path.name}: line {number}: id is not text")
+            raise LoadError(f"{plain(path.name)}: line {number}: id is not text")
         if ident in found:
-            raise LoadError(f"{path.name}: line {number}: duplicate id {short(ident)}")
+            raise LoadError(
+                f"{plain(path.name)}: line {number}: duplicate id {short(ident)}"
+            )
         found[ident] = row
     return found
 
@@ -106,7 +118,7 @@ def load_as_of(folder: Path) -> date:
     path = folder / "plan.json"
     plan = parse(read_text(path), path.name)
     if not isinstance(plan, dict) or "as_of" not in plan:
-        raise LoadError(f"{path.name}: missing key as_of")
+        raise LoadError(f"{plain(path.name)}: missing key as_of")
     return check_date(plan["as_of"], path.name, "as_of")
 
 
@@ -114,10 +126,10 @@ def load_families(folder: Path) -> dict[str, str]:
     path = folder / "plan.json"
     plan = parse(read_text(path), path.name)
     if not isinstance(plan, dict) or not isinstance(plan.get("postings"), list):
-        raise LoadError(f"{path.name}: missing key postings")
+        raise LoadError(f"{plain(path.name)}: missing key postings")
     found: dict[str, str] = {}
     for number, entry in enumerate(plan["postings"], start=1):
-        where = f"{path.name}: postings entry {number}"
+        where = f"{plain(path.name)}: postings entry {number}"
         if not isinstance(entry, dict):
             raise LoadError(f"{where}: not a JSON object")
         ident, family = entry.get("id"), entry.get("family")

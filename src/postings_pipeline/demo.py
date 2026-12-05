@@ -446,7 +446,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {error}", file=sys.stderr)
         return 1
     except OSError as error:
-        print(f"error: file error: {os_message(error)}", file=sys.stderr)
+        print(f"error: cannot write the output: {os_message(error)}", file=sys.stderr)
         return 1
 
 

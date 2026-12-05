@@ -141,7 +141,7 @@ def get_body(url: str, source: str, fetcher: Fetcher, throttle: Throttle) -> str
         if throttle.too_long:
             raise FetchError(
                 f"{source}: Retry-After asks for more than {config.MAX_WAIT:.0f} "
-                "seconds, stopped"
+                "seconds, fetch stopped"
             )
         throttle.wait()
         reply = fetcher(url, headers)

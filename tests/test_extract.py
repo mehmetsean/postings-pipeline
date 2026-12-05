@@ -273,3 +273,27 @@ def test_cache_open_with_a_folder_works_inside_it(tmp_path: Path) -> None:
     assert cache.get("k") == failed("x")
     cache.close()
     assert path.is_file()
+
+
+def test_cache_open_refuses_a_symlink_inside_its_folder(tmp_path: Path) -> None:
+    target = tmp_path / "real.sqlite"
+    sqlite3.connect(target).close()
+    before = target.read_bytes()
+    link = tmp_path / "a\nb.sqlite"
+    link.symlink_to(target)
+    message = "a\\nb.sqlite: cache file is a symlink"
+    for cache in (Cache(link, tmp_path), Cache(link)):
+        with pytest.raises(LoadError, match="^" + re.escape(message) + "$"):
+            cache.put("k", done({}))
+        assert cache.db is None
+    assert target.read_bytes() == before
+
+
+def test_cache_errors_escape_the_file_name(tmp_path: Path) -> None:
+    folder = tmp_path / "work"
+    folder.mkdir()
+    link = folder / "x\x1b[31m.sqlite"
+    link.symlink_to(tmp_path / "outside.sqlite")
+    message = "x\\x1b[31m.sqlite: cache file is outside its folder"
+    with pytest.raises(LoadError, match="^" + re.escape(message) + "$"):
+        Cache(link, folder).put("k", done({}))
