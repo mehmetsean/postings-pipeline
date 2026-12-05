@@ -33,3 +33,16 @@ def test_every_listed_package_is_in_the_notices() -> None:
     assert names
     for name in names:
         assert name in notices
+
+
+def test_runtime_pins_match_the_notices() -> None:
+    import tomllib
+
+    data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    notices = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+    pins = data["project"]["dependencies"]
+    assert pins
+    for pin in pins:
+        name, version = pin.split("==")
+        assert f"{name} (pinned {version})" in notices
+        assert f"- {name} {version}:" in notices

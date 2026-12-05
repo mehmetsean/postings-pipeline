@@ -2,10 +2,10 @@
 
 Versions of packages that httpx installs are not pinned, so they are listed without a version.
 
-Runtime dependencies: jsonschema (pinned 4.26.0), httpx (pinned 0.28.1) and rfc3986-validator (pinned 0.1.1). Dev tools: pytest, pytest-cov, hypothesis, ruff, mypy and types-jsonschema. The build tool hatchling (1.33.0) builds the package. Each keeps its own license. Packages these install keep their own licenses too. Licenses as listed in the installed package metadata (check: `python scripts/list_licenses.py`):
+Runtime dependencies: jsonschema (pinned 4.26.0), httpx (pinned 0.29.0) and rfc3986-validator (pinned 0.1.1). Dev tools: pytest, pytest-cov, hypothesis, ruff, mypy and types-jsonschema. The build tool hatchling (1.33.0) builds the package. Each keeps its own license. Packages these install keep their own licenses too. Licenses as listed in the installed package metadata (check: `python scripts/list_licenses.py`):
 
 - jsonschema 4.26.0: MIT
-- httpx 0.28.1: BSD-3-Clause
+- httpx 0.29.0: BSD-3-Clause
 - rfc3986-validator 0.1.1: MIT (the metadata reads "MIT license")
 - httpcore: BSD-3-Clause (installed by httpx)
 - h11: MIT (installed by httpx)
