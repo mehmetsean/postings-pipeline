@@ -8,7 +8,7 @@ from html import escape
 from pathlib import Path
 
 from postings_pipeline import generate, pipeline
-from postings_pipeline.cache import Cache
+from postings_pipeline.cache import Cache, cache_file
 from postings_pipeline.config import DEDUP_THRESHOLD
 from postings_pipeline.dedup import NEAR, classify, jaccard, shingles
 from postings_pipeline.evaluate import (
@@ -31,6 +31,7 @@ from postings_pipeline.load import (
 from postings_pipeline.normalize import normalize
 from postings_pipeline.notice import NOTICE_NAME, NOTICE_TEXT, write_notice
 from postings_pipeline.outcome import Outcome
+from postings_pipeline.provider import ProviderError
 from postings_pipeline.replay import ReplayProvider, load_replies, models_in
 from postings_pipeline.schema import LABEL_FIELDS
 
@@ -177,7 +178,7 @@ def collect(folder: Path, replies: Path, benchmark: Path) -> Data:
         fresh: Callable[[str], Outcome] = regex_outcome
         extract: Callable[[str], Outcome] = regex_outcome
         if name != "regex":
-            cache = Cache(folder / f"cache-{name.replace(':', '-')}.sqlite")
+            cache = Cache(cache_file(folder, name))
             fresh = replay_extractors(replies, [name])[name].extract
             provider = ReplayProvider(name, load_replies(replies))
             extract = Extractor(provider, name, cache).extract
@@ -440,7 +441,7 @@ def main(argv: list[str] | None = None) -> int:
             with tempfile.TemporaryDirectory() as temp:
                 return build(Path(temp), args)
         return build(args.work, args)
-    except (LoadError, DemoError, OSError) as error:
+    except (LoadError, DemoError, ProviderError, OSError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
 

@@ -9,6 +9,7 @@ from pathlib import Path
 from postings_pipeline import config, demo, generate
 from postings_pipeline.evaluate import Scores, show
 from postings_pipeline.load import LoadError
+from postings_pipeline.provider import ProviderError
 from postings_pipeline.scoring import run_scores
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -229,7 +230,7 @@ def main(argv: list[str] | None = None) -> int:
             return run_check(args)
         scratch = args.scratch or default_scratch()
         print(build_block(args.replies, args.benchmark, scratch))
-    except (ReproduceError, LoadError, OSError) as error:
+    except (ReproduceError, LoadError, ProviderError, OSError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
     return 0

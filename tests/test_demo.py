@@ -200,3 +200,50 @@ def test_main_reports_a_missing_benchmark(
     code = demo.main(["--out", str(tmp_path / "d"), "--benchmark", str(missing)])
     assert code == 1
     assert "error:" in capsys.readouterr().err
+
+
+SHORT_REPLY = re.compile(
+    r"error: no saved reply for model [^\n]+, prompt [0-9a-f]{12}, "
+    r"call 1 \(saved: 0\)\n"
+)
+
+
+def short_replies(tmp_path: Path) -> Path:
+    lines = REPLIES.read_text(encoding="utf-8").splitlines(keepends=True)
+    path = tmp_path / "short.jsonl"
+    path.write_text("".join(lines[:5]), encoding="utf-8")
+    return path
+
+
+def test_main_reports_an_incomplete_replies_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    options = ["--out", str(tmp_path / "d"), "--work", str(tmp_path / "w")]
+    options += ["--replies", str(short_replies(tmp_path))]
+    assert demo.main(options) == 1
+    assert SHORT_REPLY.fullmatch(capsys.readouterr().err)
+    assert not (tmp_path / "d").exists()
+
+
+def test_model_name_cannot_move_the_cache_out_of_the_work_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    work = tmp_path / "w"
+    generate.write_dataset(work, generate.EVAL_SEED, 30)
+    row = (
+        '{"model": "../../escape", "prompt_version": "v", "posting_id": "p", '
+        f'"attempt": 1, "prompt_sha256": "{"0" * 64}", "reply": "x"}}\n'
+    )
+    replies = tmp_path / "r.jsonl"
+    replies.write_text(row, encoding="utf-8")
+    seen: list[Path] = []
+
+    def stop(path: Path) -> None:
+        seen.append(Path(path))
+        raise demo.DemoError("stop")
+
+    monkeypatch.setattr(demo, "Cache", stop)
+    with pytest.raises(demo.DemoError, match=r"^stop$"):
+        demo.collect(work, replies, BENCHMARK)
+    digest = "efbf103bcec54b370d5fdbcd97c853944c0e6bf61a446c27f2552c06847c5df6"
+    assert seen == [work / f"cache-{digest}.sqlite"]

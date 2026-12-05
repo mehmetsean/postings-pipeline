@@ -17,6 +17,18 @@ def cache_key(model: str, version: str, text: str) -> str:
     return hashlib.sha256(packed.encode("ascii")).hexdigest()
 
 
+def cache_file(folder: Path, model: str) -> Path:
+    digest = hashlib.sha256(model.encode("utf-8", "surrogatepass")).hexdigest()
+    path = folder / f"cache-{digest}.sqlite"
+    try:
+        inside = path.resolve().parent == folder.resolve()
+    except (OSError, RuntimeError):
+        inside = False
+    if not inside:
+        raise LoadError(f"{path.name}: cache file is outside the work folder")
+    return path
+
+
 def pack(outcome: Outcome) -> str:
     if outcome.fields is None:
         return json.dumps({"failed": outcome.reason})

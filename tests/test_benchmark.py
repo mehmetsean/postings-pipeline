@@ -190,3 +190,98 @@ def test_the_program_refuses_a_scratch_in_the_repo(
     assert "--scratch must be outside" in capsys.readouterr().err
     assert bench.main([]) == 1
     assert capsys.readouterr().err == "error: --scratch DIR is needed\n"
+
+
+def test_model_child_needs_a_model_and_a_cache(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    folder = str(bench.ROOT.parent)
+    base = ["--job", "model", "--folder", folder]
+    assert bench.main(base + ["--cache", folder + "/c.db"]) == 1
+    assert capsys.readouterr().err == "error: --model NAME is needed\n"
+    assert bench.main(base + ["--model", "qwen3:8b"]) == 1
+    assert capsys.readouterr().err == "error: --cache FILE is needed\n"
+    assert not Path("None").exists()
+
+
+def test_model_child_checks_the_model_and_the_sample(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    folder = str(bench.ROOT.parent)
+    base = ["--job", "model", "--folder", folder, "--cache", folder + "/c.db"]
+    assert bench.main(base + ["--model", "other"]) == 1
+    want = "error: --model must be one of qwen3:8b, llama3.2:3b\n"
+    assert capsys.readouterr().err == want
+    good = base + ["--model", "qwen3:8b", "--sample"]
+    for value in ("0", "501"):
+        assert bench.main(good + [value]) == 1
+        assert capsys.readouterr().err == "error: --sample must be from 1 to 500\n"
+
+
+@pytest.mark.parametrize(
+    ("option", "value", "message"),
+    [
+        ("--n", "19", "--n must be from 20 to 1,000,000"),
+        ("--n", "1000001", "--n must be from 20 to 1,000,000"),
+        ("--sample", "19", "--sample must be from 20 to 1,000,000"),
+        ("--sample", "1000001", "--sample must be from 20 to 1,000,000"),
+        ("--model-sample", "0", "--model-sample must be from 1 to 500"),
+        ("--model-sample", "501", "--model-sample must be from 1 to 500"),
+    ],
+)
+def test_counts_out_of_range_are_clean_errors(
+    option: str,
+    value: str,
+    message: str,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def never(*args: object) -> str:
+        raise AssertionError("run_all must not start")
+
+    monkeypatch.setattr(bench, "run_all", never)
+    folder = str(bench.ROOT.parent / "unused")
+    assert bench.main(["--scratch", folder, option, value]) == 1
+    assert capsys.readouterr().err == f"error: {message}\n"
+
+
+def test_counts_at_the_bounds_reach_the_run(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[tuple[int, int, int]] = []
+
+    def record(base: Path, n: int, sample: int, model_sample: int) -> str:
+        seen.append((n, sample, model_sample))
+        return "ran"
+
+    monkeypatch.setattr(bench, "run_all", record)
+    folder = str(bench.ROOT.parent / "unused")
+    low = ["--n", "20", "--sample", "20", "--model-sample", "1"]
+    high = ["--n", "1000000", "--sample", "1000000", "--model-sample", "500"]
+    assert bench.main(["--scratch", folder, *low]) == 0
+    assert bench.main(["--scratch", folder, *high]) == 0
+    assert seen == [(20, 20, 1), (1_000_000, 1_000_000, 500)]
+    assert capsys.readouterr().out == "ran\nran\n"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        bench.GenerationError("n=30 is too small"),
+        bench.LoadError("postings.jsonl: cannot read file"),
+        bench.ProviderError("no saved reply"),
+        OSError("disk full"),
+    ],
+)
+def test_library_errors_are_clean_errors(
+    error: Exception,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fail(*args: object) -> str:
+        raise error
+
+    monkeypatch.setattr(bench, "run_all", fail)
+    folder = str(bench.ROOT.parent / "unused")
+    assert bench.main(["--scratch", folder]) == 1
+    assert capsys.readouterr().err == f"error: {error}\n"

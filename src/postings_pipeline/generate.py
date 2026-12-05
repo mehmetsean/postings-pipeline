@@ -1,6 +1,7 @@
 import argparse
 import json
 import random
+import sys
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
@@ -332,7 +333,13 @@ def main(argv: list[str] | None = None) -> int:
     try:
         write_dataset(args.out, args.seed, args.n, args.as_of, args.repeat)
     except GenerationError as error:
-        print(f"error: {error}")
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    except OSError as error:
+        print(
+            f"error: cannot write the output: {error.strerror or error}",
+            file=sys.stderr,
+        )
         return 1
     print(f"wrote {args.n} postings to {args.out}")
     return 0

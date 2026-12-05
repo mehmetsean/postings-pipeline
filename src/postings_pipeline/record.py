@@ -41,4 +41,10 @@ def main(argv: list[str] | None, make_provider: Factory) -> int:
     except (LoadError, ProviderError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
+    except OSError as error:
+        print(
+            f"error: cannot write the replies: {error.strerror or error}",
+            file=sys.stderr,
+        )
+        return 1
     return 0

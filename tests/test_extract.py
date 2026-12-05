@@ -7,8 +7,9 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from postings_pipeline.cache import Cache, cache_key, pack, unpack
+from postings_pipeline.cache import Cache, cache_file, cache_key, pack, unpack
 from postings_pipeline.extract import Extractor
+from postings_pipeline.load import LoadError
 from postings_pipeline.outcome import done, failed
 from postings_pipeline.prompt import PROMPT_VERSION, build_prompt
 from postings_pipeline.provider import FakeProvider, ProviderError
@@ -217,3 +218,37 @@ def test_key_uses_clean_text(tmp_path: Path) -> None:
     assert extractor.cache.get(  # type: ignore[union-attr]
         cache_key("fake-model", PROMPT_VERSION, "Alder Works is hiring")
     )
+
+
+def test_cache_file_name_is_the_model_hash(tmp_path: Path) -> None:
+    digest = "801dcad02f38c48984c325de964ab7c9213d4c51f101cd2f6aeacff576868987"
+    assert cache_file(tmp_path, "qwen3:8b") == tmp_path / f"cache-{digest}.sqlite"
+    lone = "91a681b998555fb475479817b126c94e57e52011fa1842c5d188795a4a05226b"
+    assert cache_file(tmp_path, "\ud800") == tmp_path / f"cache-{lone}.sqlite"
+
+
+@settings(max_examples=200, deadline=None)
+@given(st.text(max_size=80))
+def test_cache_file_stays_in_the_folder_for_any_name(name: str) -> None:
+    folder = Path("/nonexistent-folder-for-names")
+    path = cache_file(folder, name)
+    assert path.parent == folder
+    assert re.fullmatch(r"cache-[0-9a-f]{64}\.sqlite", path.name)
+
+
+def test_cache_file_refuses_a_link_out_of_the_folder(tmp_path: Path) -> None:
+    folder = tmp_path / "work"
+    folder.mkdir()
+    name = cache_file(folder, "m").name
+    (folder / name).symlink_to(tmp_path / "outside.sqlite")
+    message = f"{name}: cache file is outside the work folder"
+    with pytest.raises(LoadError, match="^" + re.escape(message) + "$"):
+        cache_file(folder, "m")
+
+
+def test_cache_file_refuses_a_link_loop(tmp_path: Path) -> None:
+    name = cache_file(tmp_path, "m").name
+    (tmp_path / name).symlink_to(tmp_path / name)
+    message = f"{name}: cache file is outside the work folder"
+    with pytest.raises(LoadError, match="^" + re.escape(message) + "$"):
+        cache_file(tmp_path, "m")
