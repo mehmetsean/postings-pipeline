@@ -241,7 +241,7 @@ def test_cache_file_refuses_a_link_out_of_the_folder(tmp_path: Path) -> None:
     folder.mkdir()
     name = cache_file(folder, "m").name
     (folder / name).symlink_to(tmp_path / "outside.sqlite")
-    message = f"{name}: cache file is outside the work folder"
+    message = f"{name}: cache file is outside its folder"
     with pytest.raises(LoadError, match="^" + re.escape(message) + "$"):
         cache_file(folder, "m")
 
@@ -249,6 +249,27 @@ def test_cache_file_refuses_a_link_out_of_the_folder(tmp_path: Path) -> None:
 def test_cache_file_refuses_a_link_loop(tmp_path: Path) -> None:
     name = cache_file(tmp_path, "m").name
     (tmp_path / name).symlink_to(tmp_path / name)
-    message = f"{name}: cache file is outside the work folder"
+    message = f"{name}: cache file is outside its folder"
     with pytest.raises(LoadError, match="^" + re.escape(message) + "$"):
         cache_file(tmp_path, "m")
+
+
+def test_cache_open_rechecks_the_folder_after_a_late_link(tmp_path: Path) -> None:
+    folder = tmp_path / "work"
+    folder.mkdir()
+    path = cache_file(folder, "m")
+    cache = Cache(path, folder)
+    path.symlink_to(tmp_path / "outside.sqlite")
+    message = f"{path.name}: cache file is outside its folder"
+    with pytest.raises(LoadError, match="^" + re.escape(message) + "$"):
+        cache.put("k", done({}))
+    assert not (tmp_path / "outside.sqlite").exists()
+
+
+def test_cache_open_with_a_folder_works_inside_it(tmp_path: Path) -> None:
+    path = cache_file(tmp_path, "m")
+    cache = Cache(path, tmp_path)
+    cache.put("k", failed("x"))
+    assert cache.get("k") == failed("x")
+    cache.close()
+    assert path.is_file()

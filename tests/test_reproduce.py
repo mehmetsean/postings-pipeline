@@ -357,11 +357,20 @@ def test_an_incomplete_replies_file_is_a_clean_error(
     lines = DEFAULT_REPLIES.read_text(encoding="utf-8").splitlines(keepends=True)
     short = tmp_path / "short.jsonl"
     short.write_text("".join(lines[:5]), encoding="utf-8")
-    assert reproduce.main(["--replies", str(short)]) == 1
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    assert reproduce.main(["--replies", str(short), "--scratch", str(scratch)]) == 1
     captured = capsys.readouterr()
-    pattern = (
-        r"error: no saved reply for model [^\n]+, prompt [0-9a-f]{12}, "
-        r"call 1 \(saved: 0\)\n"
+    message = (
+        "error: no saved reply for model llama3.2:3b, prompt 6a2b3b5205a5, "
+        "call 1 (saved: 0)\n"
     )
-    assert re.fullmatch(pattern, captured.err)
+    assert re.fullmatch(re.escape(message), captured.err)
     assert captured.out == ""
+
+
+def test_a_read_error_names_no_path(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert reproduce.main(["--check", "--readme", str(tmp_path)]) == 1
+    assert capsys.readouterr().err == "error: file error: Is a directory\n"

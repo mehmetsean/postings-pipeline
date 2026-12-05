@@ -15,6 +15,10 @@ def short(value: object) -> str:
     return str(value)[:SHOW]
 
 
+def os_message(error: OSError) -> str:
+    return error.strerror or type(error).__name__
+
+
 def no_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
     found: dict[str, object] = {}
     for key, value in pairs:

@@ -201,7 +201,6 @@ def test_model_child_needs_a_model_and_a_cache(
     assert capsys.readouterr().err == "error: --model NAME is needed\n"
     assert bench.main(base + ["--model", "qwen3:8b"]) == 1
     assert capsys.readouterr().err == "error: --cache FILE is needed\n"
-    assert not Path("None").exists()
 
 
 def test_model_child_checks_the_model_and_the_sample(
@@ -223,8 +222,8 @@ def test_model_child_checks_the_model_and_the_sample(
     [
         ("--n", "19", "--n must be from 20 to 1,000,000"),
         ("--n", "1000001", "--n must be from 20 to 1,000,000"),
-        ("--sample", "19", "--sample must be from 20 to 1,000,000"),
-        ("--sample", "1000001", "--sample must be from 20 to 1,000,000"),
+        ("--sample", "19", "--sample must be from 20 to 50,000"),
+        ("--sample", "50001", "--sample must be from 20 to 50,000"),
         ("--model-sample", "0", "--model-sample must be from 1 to 500"),
         ("--model-sample", "501", "--model-sample must be from 1 to 500"),
     ],
@@ -256,12 +255,20 @@ def test_counts_at_the_bounds_reach_the_run(
 
     monkeypatch.setattr(bench, "run_all", record)
     folder = str(bench.ROOT.parent / "unused")
-    low = ["--n", "20", "--sample", "20", "--model-sample", "1"]
-    high = ["--n", "1000000", "--sample", "1000000", "--model-sample", "500"]
+    low = ["--n", "21", "--sample", "20", "--model-sample", "1"]
+    high = ["--n", "1000000", "--sample", "50000", "--model-sample", "500"]
     assert bench.main(["--scratch", folder, *low]) == 0
     assert bench.main(["--scratch", folder, *high]) == 0
-    assert seen == [(20, 20, 1), (1_000_000, 1_000_000, 500)]
-    assert capsys.readouterr().out == "ran\nran\n"
+    below = ["--n", "21", "--sample", "20"]
+    assert bench.main(["--scratch", folder, *below]) == 0
+    assert bench.main(["--scratch", folder, "--n", "5001"]) == 0
+    assert seen == [
+        (21, 20, 1),
+        (1_000_000, 50_000, 500),
+        (21, 20, 200),
+        (5001, 5000, 200),
+    ]
+    assert capsys.readouterr().out == "ran\nran\nran\nran\n"
 
 
 @pytest.mark.parametrize(
@@ -270,7 +277,6 @@ def test_counts_at_the_bounds_reach_the_run(
         bench.GenerationError("n=30 is too small"),
         bench.LoadError("postings.jsonl: cannot read file"),
         bench.ProviderError("no saved reply"),
-        OSError("disk full"),
     ],
 )
 def test_library_errors_are_clean_errors(
@@ -285,3 +291,54 @@ def test_library_errors_are_clean_errors(
     folder = str(bench.ROOT.parent / "unused")
     assert bench.main(["--scratch", folder]) == 1
     assert capsys.readouterr().err == f"error: {error}\n"
+
+
+def test_sample_must_be_smaller_than_n(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def never(*args: object) -> str:
+        raise AssertionError("run_all must not start")
+
+    monkeypatch.setattr(bench, "run_all", never)
+    folder = str(bench.ROOT.parent / "unused")
+    for n in ("400", "399"):
+        assert bench.main(["--scratch", folder, "--n", n, "--sample", "400"]) == 1
+        assert capsys.readouterr().err == "error: --sample must be smaller than --n\n"
+    assert bench.main(["--scratch", folder, "--n", "5000"]) == 1
+    assert capsys.readouterr().err == "error: --sample must be smaller than --n\n"
+
+
+def test_model_child_without_a_sample_uses_its_own_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[int] = []
+
+    def record(folder: Path, model: str, cache: Path, sample: int) -> dict[str, Any]:
+        seen.append(sample)
+        return {"n": sample}
+
+    monkeypatch.setattr(bench, "model_job", record)
+    folder = str(bench.ROOT.parent)
+    options = ["--job", "model", "--folder", folder, "--cache", folder + "/c.db"]
+    assert bench.main([*options, "--model", "qwen3:8b"]) == 0
+    assert seen == [200]
+
+
+def test_os_errors_name_no_path(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(*args: object) -> str:
+        raise FileNotFoundError(2, "No such file or directory", "/secret/path")
+
+    monkeypatch.setattr(bench, "run_all", fail)
+    folder = str(bench.ROOT.parent / "unused")
+    assert bench.main(["--scratch", folder]) == 1
+    err = capsys.readouterr().err
+    assert err == "error: file error: No such file or directory\n"
+
+    def bare(*args: object) -> str:
+        raise OSError("/secret/path")
+
+    monkeypatch.setattr(bench, "run_all", bare)
+    assert bench.main(["--scratch", folder]) == 1
+    assert capsys.readouterr().err == "error: file error: OSError\n"

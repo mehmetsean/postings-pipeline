@@ -17,16 +17,19 @@ def cache_key(model: str, version: str, text: str) -> str:
     return hashlib.sha256(packed.encode("ascii")).hexdigest()
 
 
-def cache_file(folder: Path, model: str) -> Path:
-    digest = hashlib.sha256(model.encode("utf-8", "surrogatepass")).hexdigest()
-    path = folder / f"cache-{digest}.sqlite"
+def check_inside(path: Path, folder: Path) -> Path:
     try:
         inside = path.resolve().parent == folder.resolve()
     except (OSError, RuntimeError):
         inside = False
     if not inside:
-        raise LoadError(f"{path.name}: cache file is outside the work folder")
+        raise LoadError(f"{path.name}: cache file is outside its folder")
     return path
+
+
+def cache_file(folder: Path, model: str) -> Path:
+    digest = hashlib.sha256(model.encode("utf-8", "surrogatepass")).hexdigest()
+    return check_inside(folder / f"cache-{digest}.sqlite", folder)
 
 
 def pack(outcome: Outcome) -> str:
@@ -52,8 +55,9 @@ def unpack(value: str) -> Outcome | None:
 
 
 class Cache:
-    def __init__(self, path: Path | str) -> None:
+    def __init__(self, path: Path | str, folder: Path | None = None) -> None:
         self.path = str(path)
+        self.folder = folder
         self.db: sqlite3.Connection | None = None
 
     def bad(self) -> LoadError:
@@ -61,6 +65,8 @@ class Cache:
 
     def open(self) -> sqlite3.Connection:
         if self.db is None:
+            if self.folder is not None:
+                check_inside(Path(self.path), self.folder)
             try:
                 if self.path != ":memory:":
                     Path(self.path).parent.mkdir(parents=True, exist_ok=True)

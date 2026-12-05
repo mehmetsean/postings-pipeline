@@ -27,6 +27,7 @@ from postings_pipeline.load import (
     load_families,
     load_labels,
     load_postings,
+    os_message,
 )
 from postings_pipeline.normalize import normalize
 from postings_pipeline.notice import NOTICE_NAME, NOTICE_TEXT, write_notice
@@ -178,7 +179,7 @@ def collect(folder: Path, replies: Path, benchmark: Path) -> Data:
         fresh: Callable[[str], Outcome] = regex_outcome
         extract: Callable[[str], Outcome] = regex_outcome
         if name != "regex":
-            cache = Cache(cache_file(folder, name))
+            cache = Cache(cache_file(folder, name), folder)
             fresh = replay_extractors(replies, [name])[name].extract
             provider = ReplayProvider(name, load_replies(replies))
             extract = Extractor(provider, name, cache).extract
@@ -441,8 +442,11 @@ def main(argv: list[str] | None = None) -> int:
             with tempfile.TemporaryDirectory() as temp:
                 return build(Path(temp), args)
         return build(args.work, args)
-    except (LoadError, DemoError, ProviderError, OSError) as error:
+    except (LoadError, DemoError, ProviderError) as error:
         print(f"error: {error}", file=sys.stderr)
+        return 1
+    except OSError as error:
+        print(f"error: file error: {os_message(error)}", file=sys.stderr)
         return 1
 
 

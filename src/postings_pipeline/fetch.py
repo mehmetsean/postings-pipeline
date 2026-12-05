@@ -1,5 +1,6 @@
 import http.client
 import json
+import math
 import os
 import re
 import subprocess
@@ -21,7 +22,8 @@ from postings_pipeline.load import LoadError, parse
 REPO_ROOT = Path(__file__).resolve().parents[2]
 OUT_NAME = "postings.jsonl"
 BOARD = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
-WAIT_SECONDS = re.compile(r"[0-9]{1,9}")
+WAIT_SECONDS = re.compile(r"[0-9]+")
+WAIT_DIGITS = 9
 URLS = {
     "greenhouse": "https://boards-api.greenhouse.io/v1/boards/{board}/jobs?content=true",
     "lever": "https://api.lever.co/v0/postings/{board}?mode=json&skip={skip}&limit={limit}",
@@ -55,6 +57,7 @@ class Throttle:
         self.wall = wall
         self.last: float | None = None
         self.not_before = 0.0
+        self.too_long = False
 
     def wait(self) -> None:
         due = self.not_before
@@ -66,6 +69,8 @@ class Throttle:
         self.last = self.clock()
 
     def hold(self, seconds: float) -> None:
+        if seconds > config.MAX_WAIT:
+            self.too_long = True
         until = self.clock() + min(seconds, config.MAX_WAIT)
         self.not_before = max(self.not_before, until)
 
@@ -112,7 +117,7 @@ def urllib_fetcher(
 
 def wait_seconds(after: str, now: float) -> float | None:
     if WAIT_SECONDS.fullmatch(after):
-        return float(after)
+        return float(after) if len(after) <= WAIT_DIGITS else math.inf
     try:
         when = parsedate_to_datetime(after)
         if when.tzinfo is None:
@@ -133,6 +138,11 @@ def hold_for(reply: Response, throttle: Throttle) -> None:
 def get_body(url: str, source: str, fetcher: Fetcher, throttle: Throttle) -> str:
     headers = {"User-Agent": config.USER_AGENT, "Accept": "application/json"}
     for _ in range(config.MAX_TRIES):
+        if throttle.too_long:
+            raise FetchError(
+                f"{source}: Retry-After asks for more than {config.MAX_WAIT:.0f} "
+                "seconds, stopped"
+            )
         throttle.wait()
         reply = fetcher(url, headers)
         hold_for(reply, throttle)

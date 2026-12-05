@@ -4,7 +4,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from postings_pipeline.evaluate import load_texts
-from postings_pipeline.load import LoadError
+from postings_pipeline.load import LoadError, os_message
 from postings_pipeline.provider import Provider, ProviderError
 from postings_pipeline.replay import SavedReply, record_model, write_replies
 
@@ -43,7 +43,7 @@ def main(argv: list[str] | None, make_provider: Factory) -> int:
         return 1
     except OSError as error:
         print(
-            f"error: cannot write the replies: {error.strerror or error}",
+            f"error: cannot write the replies: {os_message(error)}",
             file=sys.stderr,
         )
         return 1

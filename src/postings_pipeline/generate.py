@@ -8,6 +8,7 @@ from pathlib import Path
 
 from postings_pipeline import templates
 from postings_pipeline.config import STALE_LIMIT_DAYS
+from postings_pipeline.load import os_message
 from postings_pipeline.notice import write_notice
 from postings_pipeline.words import (
     BOILERPLATE,
@@ -337,7 +338,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     except OSError as error:
         print(
-            f"error: cannot write the output: {error.strerror or error}",
+            f"error: cannot write the output: {os_message(error)}",
             file=sys.stderr,
         )
         return 1

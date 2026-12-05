@@ -26,7 +26,7 @@ from postings_pipeline.generate import (
     GenerationError,
     write_dataset,
 )
-from postings_pipeline.load import LoadError, load_postings
+from postings_pipeline.load import LoadError, load_postings, os_message
 from postings_pipeline.normalize import Normalized, normalize
 from postings_pipeline.provider import ProviderError
 from postings_pipeline.replay import ReplayProvider, load_replies
@@ -37,6 +37,9 @@ MODELS = ("qwen3:8b", "llama3.2:3b")
 BIG_SEED = 7
 SAMPLE_SEED = 8
 MAX_POSTINGS = 1_000_000
+MAX_SAMPLE = 50_000
+SAMPLE = 5_000
+MODEL_SAMPLE = 200
 
 
 class BenchError(RuntimeError):
@@ -173,7 +176,7 @@ def regex_job(folder: Path) -> dict[str, Any]:
 def model_job(folder: Path, model: str, cache: Path, sample: int) -> dict[str, Any]:
     texts = [str(p["description"]) for p in load_postings(folder)][:sample]
     provider = ReplayProvider(model, load_replies(REPLIES))
-    extractor = Extractor(provider, model, Cache(cache))
+    extractor = Extractor(provider, model, Cache(cache, cache.parent))
     start = time.perf_counter()
     outcomes = [extractor.extract(text) for text in texts]
     seconds = time.perf_counter() - start
@@ -200,6 +203,8 @@ def check_model(args: argparse.Namespace) -> None:
     check_scratch(args.cache, "--cache")
     if args.model not in MODELS:
         raise BenchError(f"--model must be one of {', '.join(MODELS)}")
+    if args.sample is None:
+        args.sample = MODEL_SAMPLE
     check_count(args.sample, "--sample", 1, EVAL_SIZE)
 
 
@@ -378,8 +383,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run the benchmark.")
     parser.add_argument("--scratch", type=Path)
     parser.add_argument("--n", type=int, default=100_000)
-    parser.add_argument("--sample", type=int, default=5_000)
-    parser.add_argument("--model-sample", type=int, default=200)
+    parser.add_argument("--sample", type=int, default=None)
+    parser.add_argument("--model-sample", type=int, default=MODEL_SAMPLE)
     parser.add_argument("--job")
     parser.add_argument("--folder", type=Path)
     parser.add_argument("--model")
@@ -391,12 +396,19 @@ def main(argv: list[str] | None = None) -> int:
         if args.scratch is None:
             raise BenchError("--scratch DIR is needed")
         check_count(args.n, "--n", MIN_POSTINGS, MAX_POSTINGS)
-        check_count(args.sample, "--sample", MIN_POSTINGS, MAX_POSTINGS)
+        if args.sample is None:
+            args.sample = SAMPLE
+        check_count(args.sample, "--sample", MIN_POSTINGS, MAX_SAMPLE)
+        if args.sample >= args.n:
+            raise BenchError("--sample must be smaller than --n")
         check_count(args.model_sample, "--model-sample", 1, EVAL_SIZE)
         base = check_scratch(args.scratch) / "postings-pipeline-bench"
         print(run_all(base, args.n, args.sample, args.model_sample))
-    except (BenchError, GenerationError, LoadError, ProviderError, OSError) as error:
+    except (BenchError, GenerationError, LoadError, ProviderError) as error:
         print(f"error: {error}", file=sys.stderr)
+        return 1
+    except OSError as error:
+        print(f"error: file error: {os_message(error)}", file=sys.stderr)
         return 1
     return 0
 

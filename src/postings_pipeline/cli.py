@@ -10,7 +10,13 @@ from postings_pipeline.cache import Cache
 from postings_pipeline.export import BULK_NAME, STATIC_NAME, write_export
 from postings_pipeline.extract import Extractor, regex_outcome
 from postings_pipeline.fetch import Fetcher, Throttle
-from postings_pipeline.load import LoadError, load_as_of, load_labels, load_postings
+from postings_pipeline.load import (
+    LoadError,
+    load_as_of,
+    load_labels,
+    load_postings,
+    os_message,
+)
 from postings_pipeline.notice import NOTICE_NAME
 from postings_pipeline.provider import ProviderError
 from postings_pipeline.replay import ReplayProvider, load_replies, models_in
@@ -96,7 +102,7 @@ def run_command(args: argparse.Namespace) -> int:
             save_state(state_path, result.hashes)
     except OSError as error:
         print(
-            f"error: cannot write the output: {error.strerror or error}",
+            f"error: cannot write the output: {os_message(error)}",
             file=sys.stderr,
         )
         return 1
@@ -141,7 +147,7 @@ def fetch_command(
         return 1
     except OSError as error:
         print(
-            f"error: cannot write the output: {error.strerror or error}",
+            f"error: cannot write the output: {os_message(error)}",
             file=sys.stderr,
         )
         return 1
