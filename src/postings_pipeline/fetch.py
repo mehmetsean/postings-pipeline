@@ -117,7 +117,7 @@ def urllib_fetcher(
 
 def wait_seconds(after: str, now: float) -> float | None:
     if WAIT_SECONDS.fullmatch(after):
-        return float(after) if len(after) <= WAIT_DIGITS else math.inf
+        return float(after) if len(after.lstrip("0")) <= WAIT_DIGITS else math.inf
     try:
         when = parsedate_to_datetime(after)
         if when.tzinfo is None:

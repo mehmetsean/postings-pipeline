@@ -817,6 +817,7 @@ def test_wait_seconds_reads_both_forms_by_hand() -> None:
     assert fetch.wait_seconds(DATE, DATE_EPOCH + 5) == 0.0
     assert fetch.wait_seconds("999999999", 0.0) == 999999999.0
     assert fetch.wait_seconds("1234567890", 0.0) == float("inf")
+    assert fetch.wait_seconds("0000000007", 0.0) == 7.0
     for bad in ("", "soon", "-3", "7.5", "1 Jan 99999999999 00:00:00 GMT"):
         assert fetch.wait_seconds(bad, 0.0) is None
 
