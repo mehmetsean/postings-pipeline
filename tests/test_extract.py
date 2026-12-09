@@ -111,6 +111,23 @@ def test_cache_survives_reopen(tmp_path: Path) -> None:
     assert fake.calls == 0
 
 
+def test_each_put_is_seen_before_close(tmp_path: Path) -> None:
+    cache = make_cache(tmp_path)
+    Extractor(FakeProvider([GOOD_REPLY]), "fake-model", cache).extract(TEXT)
+    other = sqlite3.connect(tmp_path / "c.db")
+    count = other.execute("SELECT COUNT(*) FROM outcomes").fetchone()[0]
+    other.close()
+    cache.close()
+    assert count == 1
+
+
+def test_close_leaves_only_the_cache_file(tmp_path: Path) -> None:
+    cache = make_cache(tmp_path)
+    Extractor(FakeProvider([GOOD_REPLY]), "fake-model", cache).extract(TEXT)
+    cache.close()
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["c.db"]
+
+
 def test_no_cache_asks_every_time() -> None:
     fake = FakeProvider([GOOD_REPLY, GOOD_REPLY])
     extractor = Extractor(fake, "fake-model")

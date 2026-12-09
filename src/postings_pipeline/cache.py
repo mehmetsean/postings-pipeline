@@ -53,6 +53,8 @@ class Cache:
                 if self.path != ":memory:":
                     Path(self.path).parent.mkdir(parents=True, exist_ok=True)
                 self.db = sqlite3.connect(self.path)
+                self.db.execute("PRAGMA journal_mode=WAL")
+                self.db.execute("PRAGMA synchronous=NORMAL")
                 self.db.execute(TABLE)
                 self.db.commit()
             except (OSError, sqlite3.Error):
