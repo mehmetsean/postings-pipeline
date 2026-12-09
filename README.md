@@ -1,8 +1,12 @@
 # postings-pipeline
 
-postings-pipeline turns raw job posting text into clean, deduplicated, structured records and measures how well a local language model and a plain regex baseline extract the fields. It writes a seeded set of synthetic postings with the true field values and an answer key, cleans and deduplicates them, flags stale postings and exports the kept postings. The run command extracts with the regex baseline or with saved replies of two local models when it is given `--extract`.
+**Problem.** Raw job postings are messy: HTML, repeated text, reposts and old postings. A language model can pull out fields such as work mode (remote_policy) and salary, but a model score on its own says little about how it fails on new wording.
 
-Why: extraction scores on a model alone say little, so every model number sits next to a regex baseline and a held-out template family.
+**What was measured.** Exact match, precision and recall per field for a regex baseline and for saved replies of two local models, on the template family the baseline was written against (A) and on a held-out family (H). Also dedup precision and recall against planted duplicates. Seed 1, 500 synthetic postings, rebuilt by `make reproduce`.
+
+**Result.** On synthetic data, the regex baseline gets 1.000 exact match on remote_policy for family A and 0.000 on family H, so it only reads the phrasings it was written for. On family H, llama3.2:3b gets 0.686 on remote_policy and 0.525 salary_min precision; qwen3:8b gets 1.000 on both. Dedup precision is 1.0000 and recall 0.9286; the misses are planted near duplicates whose company or title text changed (see Limits).
+
+postings-pipeline turns raw job posting text into clean, deduplicated, structured records. It writes a seeded set of synthetic postings with the true field values and an answer key, cleans and deduplicates them, flags stale postings and exports the kept postings. The run command extracts with the regex baseline or with saved replies of two local models when it is given `--extract`.
 
 ## Numbers
 
