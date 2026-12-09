@@ -7,8 +7,9 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from postings_pipeline.cache import Cache, cache_key, pack, unpack
+from postings_pipeline.cache import Cache, cache_file, cache_key, pack, unpack
 from postings_pipeline.extract import Extractor
+from postings_pipeline.load import LoadError
 from postings_pipeline.outcome import done, failed
 from postings_pipeline.prompt import PROMPT_VERSION, build_prompt
 from postings_pipeline.provider import FakeProvider, ProviderError
@@ -109,6 +110,23 @@ def test_cache_survives_reopen(tmp_path: Path) -> None:
     again = Extractor(fake, "fake-model", make_cache(tmp_path))
     assert again.extract(TEXT).fields == GOOD
     assert fake.calls == 0
+
+
+def test_each_put_is_seen_before_close(tmp_path: Path) -> None:
+    cache = make_cache(tmp_path)
+    Extractor(FakeProvider([GOOD_REPLY]), "fake-model", cache).extract(TEXT)
+    other = sqlite3.connect(tmp_path / "c.db")
+    count = other.execute("SELECT COUNT(*) FROM outcomes").fetchone()[0]
+    other.close()
+    cache.close()
+    assert count == 1
+
+
+def test_close_leaves_only_the_cache_file(tmp_path: Path) -> None:
+    cache = make_cache(tmp_path)
+    Extractor(FakeProvider([GOOD_REPLY]), "fake-model", cache).extract(TEXT)
+    cache.close()
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["c.db"]
 
 
 def test_no_cache_asks_every_time() -> None:
@@ -217,3 +235,82 @@ def test_key_uses_clean_text(tmp_path: Path) -> None:
     assert extractor.cache.get(  # type: ignore[union-attr]
         cache_key("fake-model", PROMPT_VERSION, "Alder Works is hiring")
     )
+
+
+def test_cache_file_name_is_the_model_hash(tmp_path: Path) -> None:
+    digest = "801dcad02f38c48984c325de964ab7c9213d4c51f101cd2f6aeacff576868987"
+    assert cache_file(tmp_path, "qwen3:8b") == tmp_path / f"cache-{digest}.sqlite"
+    lone = "91a681b998555fb475479817b126c94e57e52011fa1842c5d188795a4a05226b"
+    assert cache_file(tmp_path, "\ud800") == tmp_path / f"cache-{lone}.sqlite"
+
+
+@settings(max_examples=200, deadline=None)
+@given(st.text(max_size=80))
+def test_cache_file_stays_in_the_folder_for_any_name(name: str) -> None:
+    folder = Path("/nonexistent-folder-for-names")
+    path = cache_file(folder, name)
+    assert path.parent == folder
+    assert re.fullmatch(r"cache-[0-9a-f]{64}\.sqlite", path.name)
+
+
+def test_cache_file_refuses_a_link_out_of_the_folder(tmp_path: Path) -> None:
+    folder = tmp_path / "work"
+    folder.mkdir()
+    name = cache_file(folder, "m").name
+    (folder / name).symlink_to(tmp_path / "outside.sqlite")
+    message = f"{name}: cache file is outside its folder"
+    with pytest.raises(LoadError, match="^" + re.escape(message) + "$"):
+        cache_file(folder, "m")
+
+
+def test_cache_file_refuses_a_link_loop(tmp_path: Path) -> None:
+    name = cache_file(tmp_path, "m").name
+    (tmp_path / name).symlink_to(tmp_path / name)
+    message = f"{name}: cache file is outside its folder"
+    with pytest.raises(LoadError, match="^" + re.escape(message) + "$"):
+        cache_file(tmp_path, "m")
+
+
+def test_cache_open_rechecks_the_folder_after_a_late_link(tmp_path: Path) -> None:
+    folder = tmp_path / "work"
+    folder.mkdir()
+    path = cache_file(folder, "m")
+    cache = Cache(path, folder)
+    path.symlink_to(tmp_path / "outside.sqlite")
+    message = f"{path.name}: cache file is outside its folder"
+    with pytest.raises(LoadError, match="^" + re.escape(message) + "$"):
+        cache.put("k", done({}))
+    assert not (tmp_path / "outside.sqlite").exists()
+
+
+def test_cache_open_with_a_folder_works_inside_it(tmp_path: Path) -> None:
+    path = cache_file(tmp_path, "m")
+    cache = Cache(path, tmp_path)
+    cache.put("k", failed("x"))
+    assert cache.get("k") == failed("x")
+    cache.close()
+    assert path.is_file()
+
+
+def test_cache_open_refuses_a_symlink_inside_its_folder(tmp_path: Path) -> None:
+    target = tmp_path / "real.sqlite"
+    sqlite3.connect(target).close()
+    before = target.read_bytes()
+    link = tmp_path / "a\nb.sqlite"
+    link.symlink_to(target)
+    message = "a\\nb.sqlite: cache file is a symlink"
+    for cache in (Cache(link, tmp_path), Cache(link)):
+        with pytest.raises(LoadError, match="^" + re.escape(message) + "$"):
+            cache.put("k", done({}))
+        assert cache.db is None
+    assert target.read_bytes() == before
+
+
+def test_cache_errors_escape_the_file_name(tmp_path: Path) -> None:
+    folder = tmp_path / "work"
+    folder.mkdir()
+    link = folder / "x\x1b[31m.sqlite"
+    link.symlink_to(tmp_path / "outside.sqlite")
+    message = "x\\x1b[31m.sqlite: cache file is outside its folder"
+    with pytest.raises(LoadError, match="^" + re.escape(message) + "$"):
+        Cache(link, folder).put("k", done({}))

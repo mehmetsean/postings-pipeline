@@ -3,7 +3,7 @@ import re
 
 import httpx
 import pytest
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from postings_pipeline import provider as provider_module
@@ -96,6 +96,7 @@ def test_other_hosts_are_refused(url: str) -> None:
         OllamaProvider("m", base_url=url, client=httpx.Client())
 
 
+@settings(deadline=None)
 @given(host=st.from_regex(r"[a-z0-9.-]{1,30}", fullmatch=True))
 def test_any_other_host_is_refused(host: str) -> None:
     if host in ("localhost", "127.0.0.1"):
@@ -152,6 +153,33 @@ def test_http_error_is_clean(status: int) -> None:
         return httpx.Response(status, text="model missing")
 
     with pytest.raises(ProviderError, match=re.escape(f"Ollama answered {status}")):
+        make(httpx.MockTransport(handle)).complete("x")
+
+
+def test_http_error_text_is_escaped() -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, text="bad\x1b[31m\nmodel")
+
+    message = "Ollama answered 500: bad\\x1b[31m\\nmodel"
+    with pytest.raises(ProviderError, match=re.escape(message) + "$"):
+        make(httpx.MockTransport(handle)).complete("x")
+
+
+def test_http_error_text_stops_before_an_escape() -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, text="x" * 97 + "\x1bzzz")
+
+    message = "Ollama answered 500: " + "x" * 97
+    with pytest.raises(ProviderError, match=re.escape(message) + "$"):
+        make(httpx.MockTransport(handle)).complete("x")
+
+
+def test_unreachable_text_stops_before_an_escape() -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("x" * 97 + "\x1bzzz")
+
+    message = "cannot reach Ollama: ConnectError: " + "x" * 97
+    with pytest.raises(ProviderError, match=re.escape(message) + "$"):
         make(httpx.MockTransport(handle)).complete("x")
 
 
