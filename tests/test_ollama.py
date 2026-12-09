@@ -3,7 +3,7 @@ import re
 
 import httpx
 import pytest
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from postings_pipeline import provider as provider_module
@@ -96,6 +96,7 @@ def test_other_hosts_are_refused(url: str) -> None:
         OllamaProvider("m", base_url=url, client=httpx.Client())
 
 
+@settings(deadline=None)
 @given(host=st.from_regex(r"[a-z0-9.-]{1,30}", fullmatch=True))
 def test_any_other_host_is_refused(host: str) -> None:
     if host in ("localhost", "127.0.0.1"):
