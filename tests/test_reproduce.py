@@ -11,6 +11,7 @@ from postings_pipeline import reproduce
 ROOT = Path(__file__).resolve().parents[1]
 README = ROOT / "README.md"
 BENCHMARK = ROOT / "docs" / "benchmark.md"
+DEFAULT_REPLIES = ROOT / "data" / "replies.jsonl"
 
 
 @pytest.fixture(scope="module")
@@ -348,3 +349,28 @@ def test_a_different_request_gap_needs_a_reworded_readme(
     monkeypatch.setattr(reproduce.config, "MIN_REQUEST_GAP", 2.0)
     with pytest.raises(reproduce.ReproduceError, match=re.escape("request gap is not")):
         reproduce.expected_phrases(ROOT)
+
+
+def test_an_incomplete_replies_file_is_a_clean_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    lines = DEFAULT_REPLIES.read_text(encoding="utf-8").splitlines(keepends=True)
+    short = tmp_path / "short.jsonl"
+    short.write_text("".join(lines[:5]), encoding="utf-8")
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    assert reproduce.main(["--replies", str(short), "--scratch", str(scratch)]) == 1
+    captured = capsys.readouterr()
+    message = (
+        "error: no saved reply for model llama3.2:3b, prompt 6a2b3b5205a5, "
+        "call 1 (saved: 0)\n"
+    )
+    assert re.fullmatch(re.escape(message), captured.err)
+    assert captured.out == ""
+
+
+def test_a_read_error_names_no_path(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert reproduce.main(["--check", "--readme", str(tmp_path)]) == 1
+    assert capsys.readouterr().err == "error: file error: Is a directory\n"

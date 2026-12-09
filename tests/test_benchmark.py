@@ -2,6 +2,7 @@ import importlib.util
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 from collections.abc import Iterator
@@ -89,6 +90,10 @@ def test_child_mode_refuses_a_folder_or_cache_in_the_temp_folder(
     assert capsys.readouterr().err == want
     assert bench.main(["--job", "regex"]) == 1
     assert capsys.readouterr().err == "error: --folder DIR is needed\n"
+    options = ["--job", "regex", "--folder", str(bench.ROOT.parent)]
+    assert bench.main([*options, "--cache", str(tmp_path / "c.db")]) == 1
+    want = "error: --cache must be outside the repo and the temp folder\n"
+    assert capsys.readouterr().err == want
 
 
 def test_baseline_and_pipeline_loops_group_by_hand() -> None:
@@ -190,3 +195,199 @@ def test_the_program_refuses_a_scratch_in_the_repo(
     assert "--scratch must be outside" in capsys.readouterr().err
     assert bench.main([]) == 1
     assert capsys.readouterr().err == "error: --scratch DIR is needed\n"
+
+
+def test_model_child_needs_a_model_and_a_cache(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    folder = str(bench.ROOT.parent)
+    base = ["--job", "model", "--folder", folder]
+    assert bench.main(base + ["--cache", folder + "/c.db"]) == 1
+    assert capsys.readouterr().err == "error: --model NAME is needed\n"
+    assert bench.main(base + ["--model", "qwen3:8b"]) == 1
+    assert capsys.readouterr().err == "error: --cache FILE is needed\n"
+
+
+def test_model_child_checks_the_model_and_the_sample(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    folder = str(bench.ROOT.parent)
+    base = ["--job", "model", "--folder", folder, "--cache", folder + "/c.db"]
+    assert bench.main(base + ["--model", "other"]) == 1
+    want = "error: --model must be one of qwen3:8b, llama3.2:3b\n"
+    assert capsys.readouterr().err == want
+    good = base + ["--model", "qwen3:8b", "--sample"]
+    for value in ("0", "501"):
+        assert bench.main(good + [value]) == 1
+        assert capsys.readouterr().err == "error: --sample must be from 1 to 500\n"
+
+
+@pytest.mark.parametrize(
+    ("option", "value", "message"),
+    [
+        ("--n", "19", "--n must be from 20 to 1,000,000"),
+        ("--n", "1000001", "--n must be from 20 to 1,000,000"),
+        ("--sample", "19", "--sample must be from 20 to 50,000"),
+        ("--sample", "50001", "--sample must be from 20 to 50,000"),
+        ("--model-sample", "0", "--model-sample must be from 1 to 500"),
+        ("--model-sample", "501", "--model-sample must be from 1 to 500"),
+    ],
+)
+def test_counts_out_of_range_are_clean_errors(
+    option: str,
+    value: str,
+    message: str,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def never(*args: object) -> str:
+        raise AssertionError("run_all must not start")
+
+    monkeypatch.setattr(bench, "run_all", never)
+    folder = str(bench.ROOT.parent / "unused")
+    assert bench.main(["--scratch", folder, option, value]) == 1
+    assert capsys.readouterr().err == f"error: {message}\n"
+
+
+def test_counts_at_the_bounds_reach_the_run(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[tuple[int, int, int]] = []
+
+    def record(base: Path, n: int, sample: int, model_sample: int) -> str:
+        seen.append((n, sample, model_sample))
+        return "ran"
+
+    monkeypatch.setattr(bench, "run_all", record)
+    folder = str(bench.ROOT.parent / "unused")
+    low = ["--n", "21", "--sample", "20", "--model-sample", "1"]
+    high = ["--n", "1000000", "--sample", "50000", "--model-sample", "500"]
+    assert bench.main(["--scratch", folder, *low]) == 0
+    assert bench.main(["--scratch", folder, *high]) == 0
+    below = ["--n", "21", "--sample", "20"]
+    assert bench.main(["--scratch", folder, *below]) == 0
+    assert bench.main(["--scratch", folder, "--n", "5001"]) == 0
+    assert seen == [
+        (21, 20, 1),
+        (1_000_000, 50_000, 500),
+        (21, 20, 200),
+        (5001, 5000, 200),
+    ]
+    assert capsys.readouterr().out == "ran\nran\nran\nran\n"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        bench.GenerationError("n=30 is too small"),
+        bench.LoadError("postings.jsonl: cannot read file"),
+        bench.ProviderError("no saved reply"),
+    ],
+)
+def test_library_errors_are_clean_errors(
+    error: Exception,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fail(*args: object) -> str:
+        raise error
+
+    monkeypatch.setattr(bench, "run_all", fail)
+    folder = str(bench.ROOT.parent / "unused")
+    assert bench.main(["--scratch", folder]) == 1
+    assert capsys.readouterr().err == f"error: {error}\n"
+
+
+def test_sample_must_be_smaller_than_n(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def never(*args: object) -> str:
+        raise AssertionError("run_all must not start")
+
+    monkeypatch.setattr(bench, "run_all", never)
+    folder = str(bench.ROOT.parent / "unused")
+    for n in ("400", "399"):
+        assert bench.main(["--scratch", folder, "--n", n, "--sample", "400"]) == 1
+        assert capsys.readouterr().err == "error: --sample must be smaller than --n\n"
+    assert bench.main(["--scratch", folder, "--n", "5000"]) == 1
+    assert capsys.readouterr().err == "error: --sample must be smaller than --n\n"
+
+
+def test_model_child_without_a_sample_uses_its_own_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[int] = []
+
+    def record(folder: Path, model: str, cache: Path, sample: int) -> dict[str, Any]:
+        seen.append(sample)
+        return {"n": sample}
+
+    monkeypatch.setattr(bench, "model_job", record)
+    folder = str(bench.ROOT.parent)
+    options = ["--job", "model", "--folder", folder, "--cache", folder + "/c.db"]
+    assert bench.main([*options, "--model", "qwen3:8b"]) == 0
+    assert seen == [200]
+
+
+def test_os_errors_name_no_path(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(*args: object) -> str:
+        raise FileNotFoundError(2, "No such file or directory", "/secret/path")
+
+    monkeypatch.setattr(bench, "run_all", fail)
+    folder = str(bench.ROOT.parent / "unused")
+    assert bench.main(["--scratch", folder]) == 1
+    err = capsys.readouterr().err
+    assert err == "error: cannot write the output: No such file or directory\n"
+
+    def bare(*args: object) -> str:
+        raise OSError("/secret/path")
+
+    monkeypatch.setattr(bench, "run_all", bare)
+    assert bench.main(["--scratch", folder]) == 1
+    assert capsys.readouterr().err == "error: cannot write the output: unknown error\n"
+
+
+def test_child_mode_escapes_the_cache_name_outside_its_folder(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    def allow(path: Path, label: str = "--scratch") -> Path:
+        return path
+
+    def postings(folder: Path) -> list[dict[str, object]]:
+        return [{"description": "synthetic text"}]
+
+    monkeypatch.setattr(bench, "check_scratch", allow)
+    monkeypatch.setattr(bench, "load_postings", postings)
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "x.db").write_bytes(b"")
+    link = tmp_path / "a\x1b[31m.db"
+    link.symlink_to(other / "x.db")
+    options = ["--job", "model", "--folder", str(tmp_path), "--model", "qwen3:8b"]
+    assert bench.main([*options, "--cache", str(link)]) == 1
+    want = "error: a\\x1b[31m.db: cache file is outside its folder\n"
+    assert capsys.readouterr().err == want
+
+
+@pytest.mark.parametrize("stdout", ["", "not json\n", "{bad\n", "[1]\n"])
+def test_a_child_without_a_json_result_is_one_error_line(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    stdout: str,
+) -> None:
+    def fake_run(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(["python"], 0, stdout=stdout, stderr="")
+
+    def run_all(*args: object) -> str:
+        bench.launch("regex", Path("unused"))
+        return "never"
+
+    monkeypatch.setattr(bench.subprocess, "run", fake_run)
+    monkeypatch.setattr(bench, "run_all", run_all)
+    folder = str(bench.ROOT.parent / "unused")
+    assert bench.main(["--scratch", folder]) == 1
+    assert capsys.readouterr().err == "error: job regex printed no JSON result\n"

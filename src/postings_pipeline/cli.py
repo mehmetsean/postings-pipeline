@@ -10,7 +10,15 @@ from postings_pipeline.cache import Cache
 from postings_pipeline.export import BULK_NAME, STATIC_NAME, write_export
 from postings_pipeline.extract import Extractor, regex_outcome
 from postings_pipeline.fetch import Fetcher, Throttle
-from postings_pipeline.load import LoadError, load_as_of, load_labels, load_postings
+from postings_pipeline.load import (
+    LoadError,
+    load_as_of,
+    load_labels,
+    load_postings,
+    os_message,
+    plain,
+    short,
+)
 from postings_pipeline.notice import NOTICE_NAME
 from postings_pipeline.provider import ProviderError
 from postings_pipeline.replay import ReplayProvider, load_replies, models_in
@@ -27,10 +35,12 @@ def build_extractor(
     if name == REGEX:
         return regex_outcome, None
     if replies is None:
-        raise LoadError(f"--extract {name} needs --replies FILE")
+        raise LoadError(f"--extract {short(name)} needs --replies FILE")
     saved = load_replies(replies)
     if name not in models_in(saved):
-        raise LoadError(f"{replies.name}: no saved replies for model {name}")
+        raise LoadError(
+            f"{plain(replies.name)}: no saved replies for model {short(name)}"
+        )
     extractor = Extractor(ReplayProvider(name, saved), name, Cache(cache_path))
     return extractor.extract, extractor
 
@@ -96,7 +106,7 @@ def run_command(args: argparse.Namespace) -> int:
             save_state(state_path, result.hashes)
     except OSError as error:
         print(
-            f"error: cannot write the output: {error.strerror or error}",
+            f"error: cannot write the output: {os_message(error)}",
             file=sys.stderr,
         )
         return 1
@@ -141,7 +151,7 @@ def fetch_command(
         return 1
     except OSError as error:
         print(
-            f"error: cannot write the output: {error.strerror or error}",
+            f"error: cannot write the output: {os_message(error)}",
             file=sys.stderr,
         )
         return 1

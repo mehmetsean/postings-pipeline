@@ -12,7 +12,7 @@ Extract in the run command: `postings-pipeline run --in DIR --out OUT_DIR --extr
 
 ## Run the benchmark
 
-Run the benchmark (slow, the all pairs row is the longest): `python benchmarks/run.py --scratch DIR`, with DIR outside the repo and the temp folder. The table and the machine line are in [docs/benchmark.md](benchmark.md).
+Run the benchmark (slow, the all pairs row is the longest): `python benchmarks/run.py --scratch DIR`, with DIR outside the repo and the temp folder. The options are checked before any job starts: `--n` from 20 to 1,000,000, `--sample` from 20 to 50,000 and smaller than `--n`, `--model-sample` from 1 to 500. The table and the machine line are in [docs/benchmark.md](benchmark.md).
 
 ## Read the fixtures
 

@@ -1,12 +1,14 @@
 import argparse
 import json
 import random
+import sys
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 
 from postings_pipeline import templates
 from postings_pipeline.config import STALE_LIMIT_DAYS
+from postings_pipeline.load import os_message
 from postings_pipeline.notice import write_notice
 from postings_pipeline.words import (
     BOILERPLATE,
@@ -332,7 +334,13 @@ def main(argv: list[str] | None = None) -> int:
     try:
         write_dataset(args.out, args.seed, args.n, args.as_of, args.repeat)
     except GenerationError as error:
-        print(f"error: {error}")
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    except OSError as error:
+        print(
+            f"error: cannot write the output: {os_message(error)}",
+            file=sys.stderr,
+        )
         return 1
     print(f"wrote {args.n} postings to {args.out}")
     return 0

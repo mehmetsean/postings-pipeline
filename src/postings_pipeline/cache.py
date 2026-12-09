@@ -3,7 +3,7 @@ import json
 import sqlite3
 from pathlib import Path
 
-from postings_pipeline.load import LoadError
+from postings_pipeline.load import LoadError, plain
 from postings_pipeline.outcome import Outcome, done, failed
 from postings_pipeline.reply import check_fields
 
@@ -15,6 +15,21 @@ TABLE = (
 def cache_key(model: str, version: str, text: str) -> str:
     packed = json.dumps([model, version, text], ensure_ascii=True)
     return hashlib.sha256(packed.encode("ascii")).hexdigest()
+
+
+def check_inside(path: Path, folder: Path) -> Path:
+    try:
+        inside = path.resolve().parent == folder.resolve()
+    except (OSError, RuntimeError):
+        inside = False
+    if not inside:
+        raise LoadError(f"{plain(path.name)}: cache file is outside its folder")
+    return path
+
+
+def cache_file(folder: Path, model: str) -> Path:
+    digest = hashlib.sha256(model.encode("utf-8", "surrogatepass")).hexdigest()
+    return check_inside(folder / f"cache-{digest}.sqlite", folder)
 
 
 def pack(outcome: Outcome) -> str:
@@ -40,15 +55,21 @@ def unpack(value: str) -> Outcome | None:
 
 
 class Cache:
-    def __init__(self, path: Path | str) -> None:
+    def __init__(self, path: Path | str, folder: Path | None = None) -> None:
         self.path = str(path)
+        self.folder = folder
         self.db: sqlite3.Connection | None = None
 
     def bad(self) -> LoadError:
-        return LoadError(f"{Path(self.path).name}: not a usable cache file")
+        return LoadError(f"{plain(Path(self.path).name)}: not a usable cache file")
 
     def open(self) -> sqlite3.Connection:
         if self.db is None:
+            if self.folder is not None:
+                check_inside(Path(self.path), self.folder)
+            if Path(self.path).is_symlink():
+                name = plain(Path(self.path).name)
+                raise LoadError(f"{name}: cache file is a symlink")
             try:
                 if self.path != ":memory:":
                     Path(self.path).parent.mkdir(parents=True, exist_ok=True)

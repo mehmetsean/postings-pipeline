@@ -166,12 +166,60 @@ def test_retry_after_on_a_good_reply_is_waited_before_the_next_page() -> None:
     assert gap(fake.times)[0] >= 9
 
 
-def test_a_long_retry_after_is_cut_to_the_cap() -> None:
+LONG_WAIT = "lever: Retry-After asks for more than 60 seconds, fetch stopped"
+
+
+def test_a_retry_after_of_zero_retries_after_the_request_gap() -> None:
     clock = Clock()
-    limited = Response(429, {"retry-after": "100000"}, b"")
+    fake = Fake(clock, [Response(429, {"retry-after": "0"}, b""), ok("[]")])
+    pull("lever", fake, clock)
+    assert len(fake.urls) == 2
+    assert gap(fake.times) == [config.MIN_REQUEST_GAP]
+
+
+def test_a_long_retry_after_on_the_last_429_ends_as_rate_limited() -> None:
+    clock = Clock()
+    short_wait = Response(429, {"retry-after": "2"}, b"")
+    long_wait = Response(429, {"retry-after": "61"}, b"")
+    replies = [short_wait] * (config.MAX_TRIES - 1) + [long_wait, ok("[]")]
+    fake = Fake(clock, replies)
+    message = f"lever: rate limited after {config.MAX_TRIES} tries"
+    with pytest.raises(FetchError, match="^" + re.escape(message) + "$"):
+        pull("lever", fake, clock)
+    assert len(fake.urls) == config.MAX_TRIES
+    assert gap(fake.times) == [2.0] * (config.MAX_TRIES - 1)
+
+
+def test_a_retry_after_at_the_cap_is_waited() -> None:
+    clock = Clock()
+    limited = Response(429, {"retry-after": "60"}, b"")
     fake = Fake(clock, [limited, ok("[]")])
     pull("lever", fake, clock)
-    assert gap(fake.times)[0] == config.MAX_WAIT
+    assert gap(fake.times) == [60.0]
+
+
+def test_a_retry_after_above_the_cap_stops_without_a_retry() -> None:
+    for value in ("61", "100000", "1234567890", "9" * 5000):
+        clock = Clock()
+        fake = Fake(clock, [Response(429, {"retry-after": value}, b""), ok("[]")])
+        with pytest.raises(FetchError, match="^" + re.escape(LONG_WAIT) + "$"):
+            pull("lever", fake, clock)
+        assert len(fake.urls) == 1
+
+
+def test_a_long_retry_after_on_a_good_page_stops_before_the_next_page() -> None:
+    clock = Clock()
+    fake = Fake(clock, [ok(lever_page(100, 0), retry_after="61"), ok("[]")])
+    with pytest.raises(FetchError, match="^" + re.escape(LONG_WAIT) + "$"):
+        pull("lever", fake, clock)
+    assert len(fake.urls) == 1
+
+
+def test_a_long_retry_after_on_the_last_page_keeps_the_postings() -> None:
+    clock = Clock()
+    fake = Fake(clock, [ok("[]", retry_after="61")])
+    assert pull("lever", fake, clock) == []
+    assert len(fake.urls) == 1
 
 
 def test_a_429_without_a_usable_header_waits_the_cap() -> None:
@@ -755,3 +803,52 @@ def test_git_root_is_none_when_git_prints_nothing(
 
     monkeypatch.setattr(fetch.subprocess, "run", quiet)
     assert fetch.git_root() is None
+
+
+DATE = "Wed, 21 Oct 2015 07:28:00 GMT"
+DATE_EPOCH = 1445412480.0
+
+
+def dated_pull(header: str, wall: float) -> list[float]:
+    clock = Clock()
+    fake = Fake(clock, [Response(429, {"retry-after": header}, b""), ok("[]")])
+    throttle = Throttle(clock.read, clock.sleep, lambda: wall)
+    fetch.fetch_postings("lever", "example-board", COMPANIES[0], fake, throttle)
+    return gap(fake.times)
+
+
+def test_retry_after_as_an_http_date_is_waited() -> None:
+    assert dated_pull(DATE, DATE_EPOCH - 30) == [30.0]
+    assert dated_pull("Wed, 21 Oct 2015 07:28:00 -0000", DATE_EPOCH - 12) == [12.0]
+
+
+def test_an_http_date_above_the_cap_stops_without_a_retry() -> None:
+    assert dated_pull(DATE, DATE_EPOCH - 60) == [60.0]
+    with pytest.raises(FetchError, match="^" + re.escape(LONG_WAIT) + "$"):
+        dated_pull(DATE, DATE_EPOCH - 61)
+
+
+def test_a_past_http_date_waits_only_the_request_gap() -> None:
+    assert dated_pull(DATE, DATE_EPOCH + 500) == [config.MIN_REQUEST_GAP]
+
+
+def test_wait_seconds_reads_both_forms() -> None:
+    assert fetch.wait_seconds("7", 0.0) == 7.0
+    assert fetch.wait_seconds("0", 0.0) == 0.0
+    assert fetch.wait_seconds(DATE, DATE_EPOCH - 5) == 5.0
+    assert fetch.wait_seconds(DATE, DATE_EPOCH + 5) == 0.0
+    assert fetch.wait_seconds("999999999", 0.0) == 999999999.0
+    assert fetch.wait_seconds("1234567890", 0.0) == float("inf")
+    assert fetch.wait_seconds("0000000007", 0.0) == 7.0
+    for bad in ("", "soon", "-3", "7.5", "1 Jan 99999999999 00:00:00 GMT"):
+        assert fetch.wait_seconds(bad, 0.0) is None
+
+
+@given(st.text(max_size=60))
+def test_wait_seconds_never_raises(text: str) -> None:
+    found = fetch.wait_seconds(text, 1_700_000_000.0)
+    assert found is None or found >= 0.0
+
+
+def test_throttle_reads_the_wall_clock_by_default() -> None:
+    assert 1_700_000_000 < Throttle().wall() < 4_000_000_000

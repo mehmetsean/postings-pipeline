@@ -8,7 +8,8 @@ from pathlib import Path
 
 from postings_pipeline import config, demo, generate
 from postings_pipeline.evaluate import Scores, show
-from postings_pipeline.load import LoadError
+from postings_pipeline.load import LoadError, os_message, plain
+from postings_pipeline.provider import ProviderError
 from postings_pipeline.scoring import run_scores
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -142,7 +143,7 @@ def check_benchmark(text: str) -> list[str]:
 def png_width(path: Path) -> int:
     head = path.read_bytes()[:24]
     if len(head) < 24 or head[:8] != b"\x89PNG\r\n\x1a\n" or head[12:16] != b"IHDR":
-        raise ReproduceError(f"{path.name}: no PNG header")
+        raise ReproduceError(f"{plain(path.name)}: no PNG header")
     return int(struct.unpack(">I", head[16:20])[0])
 
 
@@ -229,8 +230,11 @@ def main(argv: list[str] | None = None) -> int:
             return run_check(args)
         scratch = args.scratch or default_scratch()
         print(build_block(args.replies, args.benchmark, scratch))
-    except (ReproduceError, LoadError, OSError) as error:
+    except (ReproduceError, LoadError, ProviderError) as error:
         print(f"error: {error}", file=sys.stderr)
+        return 1
+    except OSError as error:
+        print(f"error: file error: {os_message(error)}", file=sys.stderr)
         return 1
     return 0
 

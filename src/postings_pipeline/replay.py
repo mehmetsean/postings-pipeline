@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from postings_pipeline.extract import MAX_ATTEMPTS, Extractor
-from postings_pipeline.load import LoadError, read_lines, short
+from postings_pipeline.load import LoadError, plain, read_lines, short
 from postings_pipeline.notice import write_notice
 from postings_pipeline.prompt import PROMPT_VERSION
 from postings_pipeline.provider import Provider, ProviderError
@@ -62,7 +62,7 @@ def check_row(row: dict[str, object], where: str) -> SavedReply:
 def load_replies(path: Path) -> list[SavedReply]:
     rows = read_lines(path, FIELDS)
     return [
-        check_row(row, f"{path.name}: line {number}")
+        check_row(row, f"{plain(path.name)}: line {number}")
         for number, row in enumerate(rows, start=1)
     ]
 

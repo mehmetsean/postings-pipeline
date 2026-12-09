@@ -343,8 +343,22 @@ def test_cli_writes_files(tmp_path: Path, capsys: pytest.CaptureFixture[str]) ->
 def test_cli_reports_error(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     code = generate.main(["--n", "5", "--out", str(tmp_path / "x")])
     assert code == 1
-    assert "error: n=5 is too small" in capsys.readouterr().out
+    captured = capsys.readouterr()
+    assert captured.err == "error: n=5 is too small, the minimum is 20\n"
+    assert captured.out == ""
     assert not (tmp_path / "x").exists()
+
+
+def test_cli_reports_a_write_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    blocker = tmp_path / "file"
+    blocker.write_text("x", encoding="utf-8")
+    code = generate.main(["--n", "30", "--out", str(blocker / "run")])
+    assert code == 1
+    captured = capsys.readouterr()
+    assert captured.err == "error: cannot write the output: Not a directory\n"
+    assert captured.out == ""
 
 
 @settings(max_examples=25, deadline=None)

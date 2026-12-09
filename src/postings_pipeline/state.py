@@ -4,7 +4,7 @@ import os
 import re
 from pathlib import Path
 
-from postings_pipeline.load import LoadError, parse, read_text, short
+from postings_pipeline.load import LoadError, parse, plain, read_text, short
 from postings_pipeline.normalize import clean_text
 
 STATE_NAME = "state.json"
@@ -42,7 +42,7 @@ def check_state(data: object, name: str) -> dict[str, str]:
 def load_state(path: Path) -> dict[str, str]:
     if not path.exists():
         return {}
-    return check_state(parse(read_text(path), path.name), path.name)
+    return check_state(parse(read_text(path), plain(path.name)), plain(path.name))
 
 
 def save_state(path: Path, hashes: dict[str, str]) -> None:

@@ -15,13 +15,20 @@ from pathlib import Path
 from typing import Any
 
 from postings_pipeline.baseline import regex_extract
-from postings_pipeline.cache import Cache
+from postings_pipeline.cache import Cache, cache_file
 from postings_pipeline.config import DEDUP_THRESHOLD
 from postings_pipeline.dedup import Groups, digest, jaccard, link_groups, shingles
 from postings_pipeline.extract import Extractor
-from postings_pipeline.generate import EVAL_SEED, EVAL_SIZE, write_dataset
-from postings_pipeline.load import load_postings
+from postings_pipeline.generate import (
+    EVAL_SEED,
+    EVAL_SIZE,
+    MIN_POSTINGS,
+    GenerationError,
+    write_dataset,
+)
+from postings_pipeline.load import LoadError, load_postings, os_message
 from postings_pipeline.normalize import Normalized, normalize
+from postings_pipeline.provider import ProviderError
 from postings_pipeline.replay import ReplayProvider, load_replies
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,6 +36,10 @@ REPLIES = ROOT / "data" / "replies.jsonl"
 MODELS = ("qwen3:8b", "llama3.2:3b")
 BIG_SEED = 7
 SAMPLE_SEED = 8
+MAX_POSTINGS = 1_000_000
+MAX_SAMPLE = 50_000
+SAMPLE = 5_000
+MODEL_SAMPLE = 200
 
 
 class BenchError(RuntimeError):
@@ -165,7 +176,7 @@ def regex_job(folder: Path) -> dict[str, Any]:
 def model_job(folder: Path, model: str, cache: Path, sample: int) -> dict[str, Any]:
     texts = [str(p["description"]) for p in load_postings(folder)][:sample]
     provider = ReplayProvider(model, load_replies(REPLIES))
-    extractor = Extractor(provider, model, Cache(cache))
+    extractor = Extractor(provider, model, Cache(cache, cache.parent))
     start = time.perf_counter()
     outcomes = [extractor.extract(text) for text in texts]
     seconds = time.perf_counter() - start
@@ -178,6 +189,24 @@ def model_job(folder: Path, model: str, cache: Path, sample: int) -> dict[str, A
     }
 
 
+def check_count(value: int, label: str, low: int, high: int) -> int:
+    if not low <= value <= high:
+        raise BenchError(f"{label} must be from {low:,} to {high:,}")
+    return value
+
+
+def check_model(args: argparse.Namespace) -> None:
+    if args.model is None:
+        raise BenchError("--model NAME is needed")
+    if args.cache is None:
+        raise BenchError("--cache FILE is needed")
+    if args.model not in MODELS:
+        raise BenchError(f"--model must be one of {', '.join(MODELS)}")
+    if args.sample is None:
+        args.sample = MODEL_SAMPLE
+    check_count(args.sample, "--sample", 1, EVAL_SIZE)
+
+
 def child(args: argparse.Namespace) -> int:
     job = args.job
     if args.folder is None:
@@ -185,6 +214,8 @@ def child(args: argparse.Namespace) -> int:
     folder = check_scratch(args.folder, "--folder")
     if args.cache is not None:
         check_scratch(args.cache, "--cache")
+    if job == "model":
+        check_model(args)
     if job.startswith("dedup-"):
         result = dedup_job(folder, job.removeprefix("dedup-"))
     elif job.startswith("normalize-"):
@@ -207,7 +238,13 @@ def launch(job: str, folder: Path, *extra: str) -> dict[str, Any]:
     done = subprocess.run(command, capture_output=True, text=True, check=False)
     if done.returncode != 0:
         raise BenchError(f"job {job} failed: {done.stderr.strip()[-300:]}")
-    result: dict[str, Any] = json.loads(done.stdout.strip().splitlines()[-1])
+    lines = done.stdout.strip().splitlines()
+    try:
+        result = json.loads(lines[-1])
+    except (IndexError, ValueError):
+        raise BenchError(f"job {job} printed no JSON result") from None
+    if not isinstance(result, dict):
+        raise BenchError(f"job {job} printed no JSON result")
     return result
 
 
@@ -284,7 +321,7 @@ def run_all(base: Path, n: int, sample: int, model_sample: int) -> str:
     regex = launch("regex", data["big"])
     models = {}
     for model in MODELS:
-        cache = cache_dir / f"{model.replace(':', '-')}.sqlite"
+        cache = cache_file(cache_dir, model)
         options = ["--model", model, "--cache", str(cache), "--sample"]
         options.append(str(model_sample))
         cold = launch("model", data["eval"], *options)
@@ -353,8 +390,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run the benchmark.")
     parser.add_argument("--scratch", type=Path)
     parser.add_argument("--n", type=int, default=100_000)
-    parser.add_argument("--sample", type=int, default=5_000)
-    parser.add_argument("--model-sample", type=int, default=200)
+    parser.add_argument("--sample", type=int, default=None)
+    parser.add_argument("--model-sample", type=int, default=MODEL_SAMPLE)
     parser.add_argument("--job")
     parser.add_argument("--folder", type=Path)
     parser.add_argument("--model")
@@ -365,10 +402,20 @@ def main(argv: list[str] | None = None) -> int:
             return child(args)
         if args.scratch is None:
             raise BenchError("--scratch DIR is needed")
+        check_count(args.n, "--n", MIN_POSTINGS, MAX_POSTINGS)
+        if args.sample is None:
+            args.sample = SAMPLE
+        check_count(args.sample, "--sample", MIN_POSTINGS, MAX_SAMPLE)
+        if args.sample >= args.n:
+            raise BenchError("--sample must be smaller than --n")
+        check_count(args.model_sample, "--model-sample", 1, EVAL_SIZE)
         base = check_scratch(args.scratch) / "postings-pipeline-bench"
         print(run_all(base, args.n, args.sample, args.model_sample))
-    except BenchError as error:
+    except (BenchError, GenerationError, LoadError, ProviderError) as error:
         print(f"error: {error}", file=sys.stderr)
+        return 1
+    except OSError as error:
+        print(f"error: cannot write the output: {os_message(error)}", file=sys.stderr)
         return 1
     return 0
 
