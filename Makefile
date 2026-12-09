@@ -1,5 +1,6 @@
 VENV ?= $(if $(TZ_SCRATCH),$(TZ_SCRATCH)/venv-postings-pipeline,.venv)
 BIN = $(VENV)/bin
+BENCH ?= $(if $(filter /%,$(VENV)),$(VENV)-bench,$(HOME)/.cache/postings-pipeline-bench)
 
 .PHONY: setup lint types text test data eval-dedup demo reproduce all
 
@@ -18,7 +19,7 @@ text:
 	$(BIN)/python -m postings_pipeline.textcheck
 
 test:
-	BENCH_SCRATCH=$(VENV)-bench $(BIN)/pytest
+	BENCH_SCRATCH=$(BENCH) $(BIN)/pytest
 
 data:
 	@test -n "$(OUT)" || { echo "error: set OUT, for example make data OUT=/path/to/folder"; exit 1; }

@@ -36,7 +36,7 @@ Demo: [docs/demo/index.html](docs/demo/index.html) (open it from the file system
 
 ## Check it
 
-1. Install: `make setup`
+1. Install: `make setup`, then `. .venv/bin/activate` so that `postings-pipeline` and `python` in the steps below use that environment.
 2. Run every check: `make all`. It runs ruff, ruff format, mypy in strict mode, the text check, pytest with a coverage floor of 90 percent and the reproduce check.
 3. Write a data set: `make data OUT=DIR`. This runs `python -m postings_pipeline.generate --seed 1 --n 500 --out DIR`.
 4. Run the pipeline: `postings-pipeline run --in DIR --out OUT_DIR`. The as-of date comes from `DIR/plan.json`; `--as-of YYYY-MM-DD` overrides it. A kept posting dated after the as-of date is an error. Add `--extract regex`, or `--extract llama3.2:3b --replies data/replies.jsonl`, to extract instead of reading the labels. State and cache rules are in [docs/run-details.md](docs/run-details.md).
