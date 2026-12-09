@@ -271,6 +271,19 @@ def test_evaluate_rejects_posting_without_label(folder: Path, tmp_path: Path) ->
         evaluate(tmp_path)
 
 
+def test_an_odd_id_without_a_label_is_escaped(folder: Path, tmp_path: Path) -> None:
+    for name in ("labels.jsonl", "plan.json"):
+        (tmp_path / name).write_bytes((folder / name).read_bytes())
+    lines = (folder / "postings.jsonl").read_text(encoding="utf-8").split("\n")
+    row = json.loads(lines[0])
+    row["id"] = "a\nb"
+    lines[0] = json.dumps(row)
+    (tmp_path / "postings.jsonl").write_text("\n".join(lines), encoding="utf-8")
+    message = "a\\nb: missing from labels.jsonl or plan.json"
+    with pytest.raises(LoadError, match="^" + re.escape(message) + "$"):
+        evaluate(tmp_path)
+
+
 def test_main_prints_both_families(
     folder: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

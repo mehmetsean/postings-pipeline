@@ -8,7 +8,8 @@ from pathlib import Path
 
 from postings_pipeline import config, demo, generate
 from postings_pipeline.evaluate import Scores, show
-from postings_pipeline.load import LoadError
+from postings_pipeline.load import LoadError, os_message, plain, read_raw, read_text
+from postings_pipeline.provider import ProviderError
 from postings_pipeline.scoring import run_scores
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -140,9 +141,9 @@ def check_benchmark(text: str) -> list[str]:
 
 
 def png_width(path: Path) -> int:
-    head = path.read_bytes()[:24]
+    head = read_raw(path)[:24]
     if len(head) < 24 or head[:8] != b"\x89PNG\r\n\x1a\n" or head[12:16] != b"IHDR":
-        raise ReproduceError(f"{path.name}: no PNG header")
+        raise ReproduceError(f"{plain(path.name)}: no PNG header")
     return int(struct.unpack(">I", head[16:20])[0])
 
 
@@ -154,14 +155,14 @@ def one_value(text: str, pattern: str, name: str) -> str:
 
 
 def expected_phrases(root: Path) -> list[str]:
-    project = (root / "pyproject.toml").read_text(encoding="utf-8")
+    project = read_text(root / "pyproject.toml")
     floor = one_value(project, r"--cov-fail-under=(\d+)", "pyproject coverage floor")
     python = one_value(project, r'^requires-python = ">=(\d+\.\d+)"', "requires-python")
     widths = sorted(
         (png_width(root / "docs" / "screenshots" / f"{x}.png") for x in SHOTS),
         reverse=True,
     )
-    bench = (root / BENCH_NAME).read_text(encoding="utf-8")
+    bench = read_text(root / BENCH_NAME)
     sizes = [int(x) for x in re.findall(r"^\| [^|]+ \| (\d+) \|", bench, re.MULTILINE)]
     if config.MIN_REQUEST_GAP != 1.0:
         raise ReproduceError("request gap is not one second, reword the README")
@@ -189,10 +190,10 @@ def check_claims(readme: str, root: Path = ROOT) -> list[str]:
 
 def run_check(args: argparse.Namespace) -> int:
     scratch = args.scratch or default_scratch()
-    readme = args.readme.read_text(encoding="utf-8")
+    readme = read_text(args.readme)
     expected = build_block(args.replies, args.benchmark, scratch)
     problems = compare(readme, expected)
-    bench = args.benchmark.read_text(encoding="utf-8")
+    bench = read_text(args.benchmark)
     problems += check_benchmark(bench)
     problems += check_claims(readme)
     for problem in problems:
@@ -222,15 +223,22 @@ def main(argv: list[str] | None = None) -> int:
         needed = [args.replies, args.benchmark]
         for path in [args.readme, *needed] if args.check else needed:
             if not path.exists():
+                shown = plain(str(path))
                 raise ReproduceError(
-                    f"{path} not found, run from a repo checkout or pass the path"
+                    f"{shown} not found, run from a repo checkout or pass the path"
                 )
         if args.check:
             return run_check(args)
         scratch = args.scratch or default_scratch()
         print(build_block(args.replies, args.benchmark, scratch))
-    except (ReproduceError, LoadError, OSError) as error:
+    except (ReproduceError, LoadError, ProviderError) as error:
         print(f"error: {error}", file=sys.stderr)
+        return 1
+    except OSError as error:
+        print(
+            f"error: cannot write the scratch folder: {os_message(error)}",
+            file=sys.stderr,
+        )
         return 1
     return 0
 

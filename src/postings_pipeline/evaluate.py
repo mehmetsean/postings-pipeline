@@ -13,6 +13,7 @@ from postings_pipeline.load import (
     load_families,
     load_labels,
     load_postings,
+    plain,
     short,
 )
 from postings_pipeline.normalize import clean_text
@@ -182,7 +183,7 @@ def replay_extractors(path: Path, chosen: list[str]) -> dict[str, Extractor]:
     have = models_in(saved)
     for name in chosen:
         if name not in have:
-            raise LoadError(f"{path.name}: no replies for model {short(name)}")
+            raise LoadError(f"{plain(path.name)}: no replies for model {short(name)}")
     return {
         name: Extractor(ReplayProvider(name, saved), name) for name in chosen or have
     }
@@ -195,7 +196,7 @@ def evaluate(folder: Path, extractors: dict[str, Extractor] | None = None) -> st
     ids = list(texts)
     for ident in ids:
         if ident not in labels or ident not in families:
-            raise LoadError(f"{ident}: missing from labels.jsonl or plan.json")
+            raise LoadError(f"{short(ident)}: missing from labels.jsonl or plan.json")
     methods: dict[str, Callable[[str], Prediction]] = {"regex": regex_extract}
     for name, extractor in (extractors or {}).items():
         methods[name] = extractor_method(extractor)

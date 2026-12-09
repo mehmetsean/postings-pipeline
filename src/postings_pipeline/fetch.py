@@ -1,5 +1,6 @@
 import http.client
 import json
+import math
 import os
 import re
 import subprocess
@@ -8,18 +9,21 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC
 from email.message import Message
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import IO
 
 from postings_pipeline import config
 from postings_pipeline.adapters import READERS, SOURCES
-from postings_pipeline.load import LoadError, parse
+from postings_pipeline.load import LoadError, parse, short
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 OUT_NAME = "postings.jsonl"
 BOARD = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
-WAIT_SECONDS = re.compile(r"[0-9]{1,9}")
+WAIT_SECONDS = re.compile(r"[0-9]+")
+WAIT_DIGITS = 9
 URLS = {
     "greenhouse": "https://boards-api.greenhouse.io/v1/boards/{board}/jobs?content=true",
     "lever": "https://api.lever.co/v0/postings/{board}?mode=json&skip={skip}&limit={limit}",
@@ -46,11 +50,14 @@ class Throttle:
         self,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
+        wall: Callable[[], float] = time.time,
     ) -> None:
         self.clock = clock
         self.sleep = sleep
+        self.wall = wall
         self.last: float | None = None
         self.not_before = 0.0
+        self.too_long = False
 
     def wait(self) -> None:
         due = self.not_before
@@ -62,6 +69,8 @@ class Throttle:
         self.last = self.clock()
 
     def hold(self, seconds: float) -> None:
+        if seconds > config.MAX_WAIT:
+            self.too_long = True
         until = self.clock() + min(seconds, config.MAX_WAIT)
         self.not_before = max(self.not_before, until)
 
@@ -106,10 +115,22 @@ def urllib_fetcher(
     return Response(status, found, body)
 
 
-def hold_for(reply: Response, throttle: Throttle) -> None:
-    after = reply.headers.get("retry-after", "")
+def wait_seconds(after: str, now: float) -> float | None:
     if WAIT_SECONDS.fullmatch(after):
-        throttle.hold(float(after))
+        return float(after) if len(after.lstrip("0")) <= WAIT_DIGITS else math.inf
+    try:
+        when = parsedate_to_datetime(after)
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=UTC)
+        return max(0.0, when.timestamp() - now)
+    except (TypeError, ValueError, IndexError, OverflowError, OSError):
+        return None
+
+
+def hold_for(reply: Response, throttle: Throttle) -> None:
+    after = wait_seconds(reply.headers.get("retry-after", ""), throttle.wall())
+    if after is not None:
+        throttle.hold(after)
     elif reply.status == 429 or reply.headers.get("x-ratelimit-remaining") == "0":
         throttle.hold(config.MAX_WAIT)
 
@@ -117,6 +138,11 @@ def hold_for(reply: Response, throttle: Throttle) -> None:
 def get_body(url: str, source: str, fetcher: Fetcher, throttle: Throttle) -> str:
     headers = {"User-Agent": config.USER_AGENT, "Accept": "application/json"}
     for _ in range(config.MAX_TRIES):
+        if throttle.too_long:
+            raise FetchError(
+                f"{source}: Retry-After asks for more than {config.MAX_WAIT:.0f} "
+                "seconds, fetch stopped"
+            )
         throttle.wait()
         reply = fetcher(url, headers)
         hold_for(reply, throttle)
@@ -156,7 +182,7 @@ def fetch_postings(
     source: str, board: str, company: str, fetcher: Fetcher, throttle: Throttle
 ) -> list[dict[str, object]]:
     if source not in SOURCES:
-        raise FetchError(f"unknown source {source[:40]}")
+        raise FetchError(f"unknown source {short(source)}")
     if not config.LIVE_ALLOWED.get(source, False):
         raise FetchError(f"{source} is fixture-only, live fetch refused")
     if not BOARD.fullmatch(board):

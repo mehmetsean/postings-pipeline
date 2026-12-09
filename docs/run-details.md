@@ -12,7 +12,7 @@ Extract in the run command: `postings-pipeline run --in DIR --out OUT_DIR --extr
 
 ## Run the benchmark
 
-Run the benchmark (slow, the all pairs row is the longest): `python benchmarks/run.py --scratch DIR`, with DIR outside the repo and the temp folder. The table and the machine line are in [docs/benchmark.md](benchmark.md).
+Run the benchmark (slow, the all pairs row is the longest): `python benchmarks/run.py --scratch DIR`, with DIR outside the repo and the temp folder. The options are checked before any job starts: `--n` from 20 to 1,000,000, `--sample` from 20 to 50,000 and smaller than `--n`, `--model-sample` from 1 to 500. The table and the machine line are in [docs/benchmark.md](benchmark.md).
 
 ## Read the fixtures
 
@@ -32,4 +32,4 @@ Score dedup: `make eval-dedup`. It tunes the threshold on seed 2, checks it agai
 
 ## What make all runs and what the commands write
 
-`make all` runs ruff, ruff format, mypy in strict mode, the text check (no em dash, no en dash, no hidden characters, no banned words in docs, and PNG files parsed chunk by chunk: valid header, chunk order, CRC, exact pixel data size and nothing after IEND) pytest with a coverage floor of 90 percent and the reproduce check. The benchmark test needs a folder outside the temp folder: `make test` sets `BENCH_SCRATCH`, and plain `pytest` uses `TZ_SCRATCH` or `BENCH_SCRATCH`, otherwise that test is skipped. The generator writes `postings.jsonl`, `labels.jsonl`, `plan.json` and `NOTICE.txt` into DIR. Same seed, same bytes. The pipeline writes `bulk.ndjson`, `postings.json`, `report.json` and `NOTICE.txt` into OUT_DIR. The same input and as-of date give byte-equal files.
+`make all` runs ruff, ruff format, mypy in strict mode, the text check (no em dash, no en dash, no hidden characters, no banned words in docs, and PNG files parsed chunk by chunk: valid header, chunk order, CRC, exact pixel data size and nothing after IEND) pytest with a coverage floor of 90 percent and the reproduce check. The benchmark test needs a folder outside the temp folder: `make test` sets `BENCH_SCRATCH` (next to the virtual environment when `VENV` is an absolute path, otherwise `~/.cache/postings-pipeline-bench`), and plain `pytest` uses `TZ_SCRATCH` or `BENCH_SCRATCH`, otherwise that test is skipped. The generator writes `postings.jsonl`, `labels.jsonl`, `plan.json` and `NOTICE.txt` into DIR. Same seed, same bytes. The pipeline writes `bulk.ndjson`, `postings.json`, `report.json` and `NOTICE.txt` into OUT_DIR. The same input and as-of date give byte-equal files.

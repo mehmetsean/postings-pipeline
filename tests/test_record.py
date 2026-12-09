@@ -41,6 +41,12 @@ def test_record_writes_after_each_model(folder: Path, tmp_path: Path) -> None:
     assert (tmp_path / "out" / "NOTICE.txt").is_file()
 
 
+def test_record_escapes_the_model_name(folder: Path, tmp_path: Path) -> None:
+    said: list[str] = []
+    record(folder, tmp_path / "out", ["a\x1bb"], fakes, said.append)
+    assert said[0] == "recording a\\x1bb on 30 postings"
+
+
 def test_first_model_stays_saved_when_the_second_fails(
     folder: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -88,3 +94,14 @@ def test_the_same_model_twice_is_refused(folder: Path, tmp_path: Path) -> None:
     with pytest.raises(ProviderError, match="only once"):
         record(folder, tmp_path, ["a", "a"], fakes)
     assert not (tmp_path / "replies.jsonl").exists()
+
+
+def test_main_reports_a_write_error(
+    folder: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    blocker = tmp_path / "file"
+    blocker.write_text("x", encoding="utf-8")
+    out = str(blocker / "out")
+    assert main([str(folder), "--out", out, "--model", "a"], fakes) == 1
+    err = capsys.readouterr().err
+    assert err == "error: cannot write the replies: Not a directory\n"

@@ -8,7 +8,7 @@ from html import escape
 from pathlib import Path
 
 from postings_pipeline import generate, pipeline
-from postings_pipeline.cache import Cache
+from postings_pipeline.cache import Cache, cache_file
 from postings_pipeline.config import DEDUP_THRESHOLD
 from postings_pipeline.dedup import NEAR, classify, jaccard, shingles
 from postings_pipeline.evaluate import (
@@ -27,10 +27,14 @@ from postings_pipeline.load import (
     load_families,
     load_labels,
     load_postings,
+    os_message,
+    plain,
+    read_text,
 )
 from postings_pipeline.normalize import normalize
 from postings_pipeline.notice import NOTICE_NAME, NOTICE_TEXT, write_notice
 from postings_pipeline.outcome import Outcome
+from postings_pipeline.provider import ProviderError
 from postings_pipeline.replay import ReplayProvider, load_replies, models_in
 from postings_pipeline.schema import LABEL_FIELDS
 
@@ -163,6 +167,7 @@ def fields_of(extract: Callable[[str], Outcome]) -> Callable[[str], Prediction]:
 
 
 def collect(folder: Path, replies: Path, benchmark: Path) -> Data:
+    text = read_text(benchmark)
     postings = load_postings(folder)
     as_of = load_as_of(folder)
     texts = load_texts(folder)
@@ -177,7 +182,7 @@ def collect(folder: Path, replies: Path, benchmark: Path) -> Data:
         fresh: Callable[[str], Outcome] = regex_outcome
         extract: Callable[[str], Outcome] = regex_outcome
         if name != "regex":
-            cache = Cache(folder / f"cache-{name.replace(':', '-')}.sqlite")
+            cache = Cache(cache_file(folder, name), folder)
             fresh = replay_extractors(replies, [name])[name].extract
             provider = ReplayProvider(name, load_replies(replies))
             extract = Extractor(provider, name, cache).extract
@@ -192,7 +197,6 @@ def collect(folder: Path, replies: Path, benchmark: Path) -> Data:
             fam: score(guesses, labels, [i for i in ids if families[i] == fam])
             for fam in ("A", "H")
         }
-    text = benchmark.read_text(encoding="utf-8")
     tables = [read_table(text, title) for title in TABLE_TITLES]
     return Data(
         as_of=as_of.isoformat(),
@@ -440,8 +444,11 @@ def main(argv: list[str] | None = None) -> int:
             with tempfile.TemporaryDirectory() as temp:
                 return build(Path(temp), args)
         return build(args.work, args)
-    except (LoadError, DemoError, OSError) as error:
+    except (LoadError, DemoError, ProviderError) as error:
         print(f"error: {error}", file=sys.stderr)
+        return 1
+    except OSError as error:
+        print(f"error: cannot write the output: {os_message(error)}", file=sys.stderr)
         return 1
 
 
@@ -449,7 +456,8 @@ def build(work: Path, args: argparse.Namespace) -> int:
     generate.write_dataset(work, generate.EVAL_SEED, generate.EVAL_SIZE)
     data = collect(work, args.replies, args.benchmark)
     write_demo(args.out, data)
-    print(f"wrote {args.out / PAGE_NAME} and {args.out / NOTICE_NAME}")
+    page = plain(str(args.out / PAGE_NAME))
+    print(f"wrote {page} and {plain(str(args.out / NOTICE_NAME))}")
     return 0
 
 
