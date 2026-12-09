@@ -12,4 +12,4 @@ Options:
 
 Decision: the first option. The schema file is the one definition of a record, and jsonschema checks records against it.
 
-Consequence: a type error or a record shape error is planned to stop `make all`. Only Python 3.12 is tested.
+Consequence: a type error or a record shape error stops `make all`. Only Python 3.12 is tested.

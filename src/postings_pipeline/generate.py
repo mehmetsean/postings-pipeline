@@ -1,11 +1,14 @@
 import argparse
 import json
 import random
+import sys
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 
 from postings_pipeline import templates
+from postings_pipeline.config import STALE_LIMIT_DAYS
+from postings_pipeline.load import os_message, plain
 from postings_pipeline.notice import write_notice
 from postings_pipeline.words import (
     BOILERPLATE,
@@ -25,7 +28,6 @@ TUNING_SEED = 2
 DEFAULT_AS_OF = date(2026, 6, 30)
 EARLIEST_AS_OF = date(1900, 1, 1)
 MIN_POSTINGS = 20
-STALE_LIMIT_DAYS = 60
 MAX_STALE_AGE = 180
 LEVELS = ("intern", "junior", "mid", "senior", "staff", "lead")
 POLICIES = ("onsite", "hybrid", "remote")
@@ -332,9 +334,15 @@ def main(argv: list[str] | None = None) -> int:
     try:
         write_dataset(args.out, args.seed, args.n, args.as_of, args.repeat)
     except GenerationError as error:
-        print(f"error: {error}")
+        print(f"error: {error}", file=sys.stderr)
         return 1
-    print(f"wrote {args.n} postings to {args.out}")
+    except OSError as error:
+        print(
+            f"error: cannot write the output: {os_message(error)}",
+            file=sys.stderr,
+        )
+        return 1
+    print(f"wrote {args.n} postings to {plain(str(args.out))}")
     return 0
 
 

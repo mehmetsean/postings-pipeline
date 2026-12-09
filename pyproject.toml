@@ -5,15 +5,19 @@ build-backend = "hatchling.build"
 [project]
 name = "postings-pipeline"
 dynamic = ["version"]
-description = "Synthetic job posting generator with labels and an answer key, the first step of a posting cleaning and extraction pipeline."
+description = "Synthetic job posting generator, deduplication and field extraction scored against a regex baseline."
 readme = "README.md"
 requires-python = ">=3.12"
 license = "LicenseRef-Proprietary"
 license-files = ["LICENSE"]
 dependencies = [
+    "httpx==0.28.1",
     "jsonschema==4.26.0",
     "rfc3986-validator==0.1.1",
 ]
+
+[project.scripts]
+postings-pipeline = "postings_pipeline.cli:main"
 
 [project.optional-dependencies]
 dev = [
