@@ -4,7 +4,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from postings_pipeline.evaluate import load_texts
-from postings_pipeline.load import LoadError, os_message
+from postings_pipeline.load import LoadError, os_message, short
 from postings_pipeline.provider import Provider, ProviderError
 from postings_pipeline.replay import SavedReply, record_model, write_replies
 
@@ -23,7 +23,7 @@ def record(
     texts = load_texts(folder)
     saved: list[SavedReply] = []
     for model in models:
-        say(f"recording {model} on {len(texts)} postings")
+        say(f"recording {short(model)} on {len(texts)} postings")
         saved += record_model(make_provider(model), model, texts)
         write_replies(out, saved)
         say(f"saved {len(saved)} replies so far")

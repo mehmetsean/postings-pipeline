@@ -196,7 +196,7 @@ def evaluate(folder: Path, extractors: dict[str, Extractor] | None = None) -> st
     ids = list(texts)
     for ident in ids:
         if ident not in labels or ident not in families:
-            raise LoadError(f"{ident}: missing from labels.jsonl or plan.json")
+            raise LoadError(f"{short(ident)}: missing from labels.jsonl or plan.json")
     methods: dict[str, Callable[[str], Prediction]] = {"regex": regex_extract}
     for name, extractor in (extractors or {}).items():
         methods[name] = extractor_method(extractor)

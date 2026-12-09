@@ -8,7 +8,7 @@ from pathlib import Path
 
 from postings_pipeline import templates
 from postings_pipeline.config import STALE_LIMIT_DAYS
-from postings_pipeline.load import os_message
+from postings_pipeline.load import os_message, plain
 from postings_pipeline.notice import write_notice
 from postings_pipeline.words import (
     BOILERPLATE,
@@ -342,7 +342,7 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 1
-    print(f"wrote {args.n} postings to {args.out}")
+    print(f"wrote {args.n} postings to {plain(str(args.out))}")
     return 0
 
 

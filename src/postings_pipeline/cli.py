@@ -125,7 +125,7 @@ def run_command(args: argparse.Namespace) -> int:
 def print_counters(
     name: str, extractor: Extractor | None, changes: dict[str, int], started: float
 ) -> None:
-    print(f"extractor: {name}")
+    print(f"extractor: {short(name)}")
     print(f"model calls: {extractor.model_calls if extractor else 0}")
     print(f"cache hits: {extractor.cache_hits if extractor else 0}")
     for key in ("new", "changed", "unchanged", "removed"):

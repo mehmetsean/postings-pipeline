@@ -239,6 +239,46 @@ def test_short_escapes_then_cuts_to_80() -> None:
     assert short("x" * 100) == "x" * 80
 
 
+def test_short_never_cuts_an_escape_in_half() -> None:
+    assert short("x" * 79 + "\n") == "x" * 79
+    assert short("x" * 77 + "\x1b") == "x" * 77
+    assert short("x" * 76 + "\x1b") == "x" * 76 + "\\x1b"
+    assert short("x" * 75 + "\u200b") == "x" * 75
+    assert short("x" * 74 + "\u202e" + "y" * 9) == "x" * 74 + "\\u202e"
+    assert short("") == ""
+    assert short("\x00" * 30) == "\\x00" * 20
+
+
+def test_short_with_a_limit_and_from_the_end() -> None:
+    assert short("ab\ncd", 3) == "ab"
+    assert short("ab\ncd", 4) == "ab\\n"
+    assert short("ab\ncd", 3, last=True) == "cd"
+    assert short("ab\ncd", 4, last=True) == "\\ncd"
+    assert short("\x1b" + "y" * 298, 300, last=True) == "y" * 298
+
+
+@given(st.text(max_size=200), st.integers(min_value=0, max_value=120))
+def test_short_is_the_longest_whole_escaped_prefix(text: str, limit: int) -> None:
+    shown = short(text, limit)
+    cuts = [k for k in range(len(text) + 1) if plain(text[:k]) == shown]
+    assert cuts
+    assert len(shown) <= limit
+    end = max(cuts)
+    assert end == len(text) or len(plain(text[: end + 1])) > limit
+
+
+@given(st.text(max_size=200), st.integers(min_value=0, max_value=120))
+def test_short_from_the_end_is_the_longest_whole_escaped_suffix(
+    text: str, limit: int
+) -> None:
+    shown = short(text, limit, last=True)
+    starts = [k for k in range(len(text) + 1) if plain(text[k:]) == shown]
+    assert starts
+    assert len(shown) <= limit
+    start = min(starts)
+    assert start == 0 or len(plain(text[start - 1 :])) > limit
+
+
 @given(st.text(max_size=200))
 def test_plain_and_short_show_only_printable_text(text: str) -> None:
     assert plain(text).isprintable()

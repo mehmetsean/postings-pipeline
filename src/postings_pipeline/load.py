@@ -21,8 +21,21 @@ def plain(text: str) -> str:
     return shown
 
 
-def short(value: object) -> str:
-    return plain(str(value)[:SHOW])[:SHOW]
+def short(value: object, limit: int = SHOW, last: bool = False) -> str:
+    text = str(value)
+    if last:
+        text = text[::-1]
+    pieces: list[str] = []
+    size = 0
+    for char in text:
+        piece = plain(char)
+        if size + len(piece) > limit:
+            break
+        pieces.append(piece)
+        size += len(piece)
+    if last:
+        pieces.reverse()
+    return "".join(pieces)
 
 
 def os_message(error: OSError) -> str:
@@ -38,11 +51,16 @@ def no_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return found
 
 
-def read_text(path: Path) -> str:
+def read_raw(path: Path) -> bytes:
     try:
-        return path.read_bytes().decode("utf-8")
+        return path.read_bytes()
     except OSError:
         raise LoadError(f"{plain(path.name)}: cannot read file") from None
+
+
+def read_text(path: Path) -> str:
+    try:
+        return read_raw(path).decode("utf-8")
     except UnicodeDecodeError:
         raise LoadError(f"{plain(path.name)}: file is not UTF-8") from None
 

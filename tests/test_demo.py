@@ -162,11 +162,17 @@ def test_table_reader_errors(tmp_path: Path) -> None:
     assert table.rows == [["1", "2"]]
 
 
-def test_main_writes_the_folder(tmp_path: Path) -> None:
-    code = demo.main(["--out", str(tmp_path / "d"), "--work", str(tmp_path / "w")])
+def test_main_writes_the_folder(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "d\x1bx"
+    code = demo.main(["--out", str(out), "--work", str(tmp_path / "w")])
     assert code == 0
-    assert (tmp_path / "d" / "index.html").is_file()
-    assert (tmp_path / "d" / "NOTICE.txt").is_file()
+    assert (out / "index.html").is_file()
+    assert (out / "NOTICE.txt").is_file()
+    shown = f"{tmp_path}/d\\x1bx"
+    want = f"wrote {shown}/index.html and {shown}/NOTICE.txt\n"
+    assert capsys.readouterr().out == want
 
 
 def test_headers_only_table_is_an_error() -> None:
@@ -247,6 +253,16 @@ def test_model_name_cannot_move_the_cache_out_of_the_work_folder(
         demo.collect(work, replies, BENCHMARK)
     digest = "efbf103bcec54b370d5fdbcd97c853944c0e6bf61a446c27f2552c06847c5df6"
     assert seen == [(work / f"cache-{digest}.sqlite", work)]
+
+
+def test_main_reports_a_benchmark_read_error_as_a_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = tmp_path / "bench.md"
+    folder.mkdir()
+    options = ["--out", str(tmp_path / "o"), "--work", str(tmp_path / "w")]
+    assert demo.main([*options, "--benchmark", str(folder)]) == 1
+    assert capsys.readouterr().err == "error: bench.md: cannot read file\n"
 
 
 def test_main_reports_a_write_error_without_the_path(

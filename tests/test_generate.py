@@ -328,6 +328,14 @@ def test_as_of_range_edges() -> None:
         generate.generate(1, 40, as_of=before)
 
 
+def test_cli_escapes_the_folder_it_names(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "a\nb"
+    assert generate.main(["--n", "30", "--out", str(out)]) == 0
+    assert capsys.readouterr().out == f"wrote 30 postings to {tmp_path}/a\\nb\n"
+
+
 def test_cli_writes_files(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     out = tmp_path / "nested" / "run"
     code = generate.main(

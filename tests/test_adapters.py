@@ -11,7 +11,13 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from postings_pipeline import pipeline
-from postings_pipeline.adapters import READERS, AdapterError, make_id, read_source
+from postings_pipeline.adapters import (
+    READERS,
+    AdapterError,
+    as_rows,
+    make_id,
+    read_source,
+)
 from postings_pipeline.extract import regex_outcome
 from postings_pipeline.notice import NOTICE_TEXT
 from postings_pipeline.schema import RAW_FIELDS
@@ -248,6 +254,20 @@ def test_duplicate_source_ids_are_refused() -> None:
     data = json.loads(text_of("lever"))
     data[1]["id"] = data[0]["id"]
     fails("lever", data, f"lever job 2: duplicate id lever-{LEVER_ONE}")
+
+
+def test_a_duplicate_odd_id_is_escaped() -> None:
+    def one(item: dict[str, object], where: str) -> dict[str, object]:
+        return {name: "a\x1bb" for name in RAW_FIELDS}
+
+    message = "lever job 2: duplicate id a\\x1bb"
+    with pytest.raises(AdapterError, match=re.escape(message) + "$"):
+        as_rows([{}, {}], "lever", COMPANIES[0], one)
+
+
+def test_an_odd_source_name_is_escaped() -> None:
+    with pytest.raises(AdapterError, match=re.escape("unknown source a\\x1bb") + "$"):
+        read_source("a\x1bb", "{}", COMPANIES[0])
 
 
 def test_an_empty_board_gives_no_rows() -> None:

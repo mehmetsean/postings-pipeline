@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from postings_pipeline import reproduce
+from postings_pipeline.load import LoadError
 
 ROOT = Path(__file__).resolve().parents[1]
 README = ROOT / "README.md"
@@ -148,6 +149,17 @@ def test_check_fails_on_a_missing_readme(
 
 def missing_message(path: Path) -> str:
     return f"error: {path} not found, run from a repo checkout or pass the path\n"
+
+
+def test_a_missing_path_is_escaped(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    readme = tmp_path / "a\x1b[31mb.md"
+    assert reproduce.main(["--check", "--readme", str(readme)]) == 1
+    shown = f"{tmp_path}/a\\x1b[31mb.md"
+    assert capsys.readouterr().err == (
+        f"error: {shown} not found, run from a repo checkout or pass the path\n"
+    )
 
 
 def test_missing_default_readme_gives_a_clear_error(
@@ -369,8 +381,26 @@ def test_an_incomplete_replies_file_is_a_clean_error(
     assert captured.out == ""
 
 
-def test_a_read_error_names_no_path(
+def test_a_read_error_names_the_file(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert reproduce.main(["--check", "--readme", str(tmp_path)]) == 1
-    assert capsys.readouterr().err == "error: file error: Is a directory\n"
+    want = f"error: {tmp_path.name}: cannot read file\n"
+    assert capsys.readouterr().err == want
+
+
+def test_a_write_error_says_write(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    blocker = tmp_path / "file"
+    blocker.write_text("x", encoding="utf-8")
+    assert reproduce.main(["--scratch", str(blocker)]) == 1
+    want = "error: cannot write the scratch folder: Not a directory\n"
+    assert capsys.readouterr().err == want
+
+
+def test_png_width_on_a_folder_says_read(tmp_path: Path) -> None:
+    folder = tmp_path / "d.png"
+    folder.mkdir()
+    with pytest.raises(LoadError, match=re.escape("d.png: cannot read file") + "$"):
+        reproduce.png_width(folder)
