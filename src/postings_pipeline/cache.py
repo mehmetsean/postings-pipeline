@@ -19,7 +19,8 @@ def cache_key(model: str, version: str, text: str) -> str:
 
 def check_inside(path: Path, folder: Path) -> Path:
     try:
-        inside = path.resolve().parent == folder.resolve()
+        # A new cache can be absent. An existing link must resolve fully.
+        inside = path.resolve(strict=path.is_symlink()).parent == folder.resolve()
     except (OSError, RuntimeError):
         inside = False
     if not inside:
