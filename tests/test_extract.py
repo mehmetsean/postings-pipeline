@@ -271,6 +271,17 @@ def test_cache_file_refuses_a_link_loop(tmp_path: Path) -> None:
         cache_file(tmp_path, "m")
 
 
+def test_cache_file_rejects_two_links_pointing_to_each_other(tmp_path: Path) -> None:
+    path = cache_file(tmp_path, "model")
+    second = tmp_path / "second.sqlite"
+    path.symlink_to(second.name)
+    second.symlink_to(path.name)
+    with pytest.raises(LoadError, match="cache file is outside its folder"):
+        cache_file(tmp_path, "model")
+    assert path.readlink() == Path(second.name)
+    assert second.readlink() == Path(path.name)
+
+
 def test_cache_open_rechecks_the_folder_after_a_late_link(tmp_path: Path) -> None:
     folder = tmp_path / "work"
     folder.mkdir()
