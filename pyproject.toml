@@ -26,7 +26,7 @@ dev = [
     "hypothesis==6.177.1",
     "ruff==0.17.7",
     "mypy==2.4.1",
-    "types-jsonschema==4.26.0.20261006",
+    "types-jsonschema==4.26.0.20261220",
 ]
 
 [tool.hatch.version]
